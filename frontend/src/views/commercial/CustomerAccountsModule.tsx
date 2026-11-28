@@ -113,8 +113,9 @@ export function CustomerAccountsModule({ filter = '' }: { filter?: string }) {
       <PanelHead title="Customer Accounts" />
       <p style={{ marginTop: 0, color: 'var(--muted)', fontSize: 13 }}>
         {registered} of {customers.length} active customer{customers.length === 1 ? '' : 's'} registered.
-        Generate the CAN once the customer is a registered Maynilad customer. Without a CAN, an account is
-        deactivated 2 months after sign-up and cannot be the Bill To of a complaint.
+        The CAN is generated automatically once the Application Fee of a New Water Connection is paid and
+        confirmed. Generate it here only when the fee was paid outside FlowGuard. Without a CAN, an account is
+        deactivated 2 months after sign-up and can only be billed for a New Water Connection.
       </p>
       <DataTable
         table={table}

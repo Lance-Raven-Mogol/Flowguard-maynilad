@@ -8,6 +8,7 @@ import * as repo from '../models/resourceRepo.js';
 import type { Row, DbError } from '../models/resourceRepo.js';
 import type { PublicUser, Role } from '../models/types.js';
 import { withAssetHealth } from './assetHealth.js';
+import { authService } from './auth.service.js';
 import * as batches from './materialBatches.js';
 import type { BatchAllocation } from './materialBatches.js';
 import { badRequest, conflict, forbidden, notFound, serviceUnavailable } from '../utils/httpError.js';
@@ -62,8 +63,12 @@ const MAX_CHARGE_LINES = 30;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 interface ChargeLine {
-  /** nonstock: not in inventory (cement, gravel, sand…), priced by the Technical Team. */
-  kind: 'material' | 'nonstock' | 'labor' | 'fee' | 'discount';
+  /**
+   * nonstock: not in inventory (cement, gravel, sand…), priced by the Technical Team.
+   * application_fee / guarantee_fee: added by the Commercial Department to the
+   * customer's Cost Breakdown only.
+   */
+  kind: 'material' | 'nonstock' | 'labor' | 'fee' | 'discount' | 'application_fee' | 'guarantee_fee';
   description: string;
   material_sku: string;
   quantity: number;
@@ -202,6 +207,72 @@ function releasedMaterialCost(jobOrder: Row, mrfs: Row[]): {
   };
 }
 
+/* ------------------------------------- Unused materials of a job order (#4.4) */
+interface ReleasedQty { material_sku: string; material_name: string; unit: string; released: number }
+
+/** How much of each inventory item a job order's MRFs took out of stock. */
+function releasedQtyBySku(jobOrderRef: string, mrfs: Row[]): Map<string, ReleasedQty> {
+  const bySku = new Map<string, ReleasedQty>();
+  for (const mrf of mrfs) {
+    if (String(mrf.job_order_ref ?? '') !== jobOrderRef || !isMrf(mrf) || !mrf.stock_deducted || mrf.archived) continue;
+    if (String(mrf.status) === 'rejected') continue;
+    for (const raw of Array.isArray(mrf.items) ? (mrf.items as Row[]) : []) {
+      const sku = String(raw.material_sku ?? '').trim();
+      if (!sku || raw.amount === undefined) continue; // custom items are bought outside inventory
+      const entry = bySku.get(sku) ?? { material_sku: sku, material_name: String(raw.material_name ?? sku), unit: String(raw.unit ?? ''), released: 0 };
+      entry.released += Number(raw.quantity ?? 0);
+      bySku.set(sku, entry);
+    }
+  }
+  return bySku;
+}
+
+/**
+ * The team leader's count of what was used, one entry per released material.
+ * Every released material must be counted, between 0 and what was released.
+ */
+function checkUsedMaterials(raw: unknown, released: Map<string, ReleasedQty>): Row[] {
+  const entries = Array.isArray(raw) ? (raw as Row[]) : [];
+  return [...released.values()].map((item) => {
+    const entry = entries.find((e) => String(e.material_sku ?? '').trim() === item.material_sku);
+    const quantity = Number(entry?.quantity);
+    if (!entry || String(entry.quantity ?? '').trim() === '' || !Number.isInteger(quantity) || quantity < 0) {
+      throw badRequest(`Enter how many ${item.unit || 'units'} of "${item.material_name}" were used (0 to ${item.released}).`);
+    }
+    if (quantity > item.released) {
+      throw badRequest(`Only ${item.released} ${item.unit} of "${item.material_name}" were released, so no more than that could be used.`);
+    }
+    return { ...item, quantity };
+  });
+}
+
+/**
+ * Released vs used + returned to stock + reported Not in Good Condition, per
+ * material. What is left over is unaccounted for and must be returned. Only
+ * for completed job orders whose team leader recorded what was used.
+ */
+function materialAccounting(jobOrder: Row, mrfs: Row[], waste: Row[]): Row | null {
+  const used = Array.isArray(jobOrder.used_materials) ? (jobOrder.used_materials as Row[]) : [];
+  if (String(jobOrder.status) !== 'completed' || !used.length) return null;
+  const ref = String(jobOrder.ref_code ?? '');
+  const returned = Array.isArray(jobOrder.returned_materials) ? (jobOrder.returned_materials as Row[]) : [];
+  const sumFor = (rows: Row[], sku: string) =>
+    rows.filter((r) => String(r.material_sku ?? '') === sku).reduce((sum, r) => sum + Number(r.quantity ?? 0), 0);
+  const items = [...releasedQtyBySku(ref, mrfs).values()].map((item) => {
+    const usedQty = sumFor(used, item.material_sku);
+    const returnedQty = sumFor(returned, item.material_sku);
+    const damagedQty = sumFor(waste.filter((w) => String(w.job_order_ref ?? '') === ref && !w.archived), item.material_sku);
+    return {
+      ...item,
+      used: usedQty,
+      returned: returnedQty,
+      damaged: damagedQty,
+      unaccounted: Math.max(0, item.released - usedQty - returnedQty - damagedQty),
+    };
+  });
+  return { items, unaccounted_total: items.reduce((sum, i) => sum + i.unaccounted, 0) };
+}
+
 /** The material lines of a complaint's price breakdown. */
 const billedMaterials = (incident: Row | undefined): number | null => {
   const lines = Array.isArray(incident?.charges) ? (incident!.charges as ChargeLine[]) : [];
@@ -260,6 +331,46 @@ async function normalizeCharges(raw: unknown): Promise<{ charges: ChargeLine[]; 
   }
   return { charges, total: round2(charges.reduce((sum, line) => sum + line.amount, 0)) };
 }
+
+/* ------------------------------------------- Cost Breakdown (Commercial) */
+/** Concern of a New Water Connection: its bill carries the Application Fee. */
+const NEW_CONNECTION_TYPE = 'new-connection';
+const MAX_COMMERCIAL_FEE = 10_000_000;
+
+/** An Application / Guarantee Fee typed by the Commercial Department (blank = none). */
+function commercialFee(value: unknown, label: string): number {
+  if (value === undefined || value === null || String(value).trim() === '') return 0;
+  const fee = round2(Number(value));
+  if (!Number.isFinite(fee) || fee < 0) throw badRequest(`Enter a valid ${label} (0 or more).`);
+  if (fee > MAX_COMMERCIAL_FEE) throw badRequest(`The ${label} is too large.`);
+  return fee;
+}
+
+/**
+ * The Cost Breakdown the customer sees. The Technical Team's estimate stays
+ * internal: its materials (non-stock items included) and labor are summed
+ * into one line each, other fees are listed as priced, then the Application
+ * and Guarantee Fees that only the Commercial Department sets.
+ */
+function costBreakdown(technical: ChargeLine[], fees: { application: number; guarantee: number }): ChargeLine[] {
+  const line = (kind: ChargeLine['kind'], description: string, amount: number): ChargeLine =>
+    ({ kind, description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
+  const sum = (kinds: ChargeLine['kind'][]) =>
+    round2(technical.filter((l) => kinds.includes(l.kind)).reduce((total, l) => total + Number(l.amount ?? 0), 0));
+  const lines: ChargeLine[] = [];
+  const materials = sum(['material', 'nonstock']);
+  if (materials > 0) lines.push(line('material', 'Materials', materials));
+  const labor = sum(['labor']);
+  if (labor > 0) lines.push(line('labor', 'Labor', labor));
+  for (const l of technical) if (l.kind === 'fee') lines.push(line('fee', l.description, round2(Number(l.amount ?? 0))));
+  if (fees.application > 0) lines.push(line('application_fee', 'Application Fee', fees.application));
+  if (fees.guarantee > 0) lines.push(line('guarantee_fee', 'Guarantee Fee', fees.guarantee));
+  return lines;
+}
+
+/** A bill whose Cost Breakdown includes the Application Fee. */
+const hasApplicationFee = (bill: Row): boolean =>
+  Array.isArray(bill.charges) && (bill.charges as ChargeLine[]).some((l) => l.kind === 'application_fee');
 
 /** Senior citizen discount on a customer's bill (Terms and Conditions). */
 const SENIOR_DISCOUNT_RATE = 0.2;
@@ -973,6 +1084,9 @@ export const resourceService = {
         String(row.reported_by ?? '').trim().toLowerCase() === ownName ||
         String(row.bill_to_customer_id ?? '') === user.id,
       );
+      // The Technical Team's estimate is internal: a customer only sees the
+      // Cost Breakdown on the bill the Commercial Department sends.
+      rows = rows.map(({ charges: _charges, estimated_cost: _estimate, ...rest }) => rest);
     }
     if (entity === 'payments' && user.role === 'customer') {
       const email = user.email.trim().toLowerCase();
@@ -1038,14 +1152,20 @@ export const resourceService = {
     // Staff see what the materials released to each job order actually cost
     // (FIFO) next to what the customer was billed for them. Internal — not for customers.
     if (entity === 'job-orders' && user.role !== 'customer' && rows.length) {
-      const [mrfs, incidents] = await Promise.all([
+      const [mrfs, incidents, waste] = await Promise.all([
         repo.listRows('material_requests', { archived: 'all' }),
         repo.listRows('incidents', { archived: 'all' }),
+        repo.listRows('waste_disposals', { archived: 'all' }).catch(() => [] as Row[]),
       ]);
       rows = rows.map((row) => {
         const cost = releasedMaterialCost(row, mrfs);
         const incident = incidents.find((i) => String(i.ref_code ?? '') === String(row.incident_ref ?? '') && row.incident_ref);
-        return { ...row, material_cost: { ...cost, billed: billedMaterials(incident) } };
+        return {
+          ...row,
+          material_cost: { ...cost, billed: billedMaterials(incident) },
+          // Released materials not used, returned or reported damaged (#4.4).
+          material_accounting: materialAccounting(row, mrfs, waste),
+        };
       });
     }
     return entity === 'assets' ? rows.map(withAssetHealth) : rows;
@@ -1274,7 +1394,8 @@ export const resourceService = {
           throw conflict('This complaint is covered by the utility (no charge) — no bill is issued.');
         }
         // Full payment: the bill is exactly the Technical Team's itemized total.
-        if (Array.isArray(incident.charges) && incident.charges.length > 0 && Number(incident.estimated_cost) > 0) {
+        const itemized = Array.isArray(incident.charges) && incident.charges.length > 0 && Number(incident.estimated_cost) > 0;
+        if (itemized) {
           values.amount = Number(incident.estimated_cost);
           values.charges = incident.charges;
           // A final bill issued after the job is done charges the materials at
@@ -1296,6 +1417,27 @@ export const resourceService = {
             }
           }
         }
+        // The customer gets the Commercial Department's Cost Breakdown, not
+        // the Technical Team's itemized estimate.
+        const fees = {
+          application: commercialFee(body.application_fee, 'Application Fee'),
+          guarantee: commercialFee(body.guarantee_fee, 'Guarantee Fee'),
+        };
+        if (String(incident.type ?? '') === NEW_CONNECTION_TYPE && !(fees.application > 0)) {
+          throw badRequest('A New Water Connection bill needs the Application Fee.');
+        }
+        const technical: ChargeLine[] = itemized
+          ? (values.charges as ChargeLine[])
+          : Number(values.amount) > 0
+            ? [{
+                kind: 'fee', description: String(values.service_description || 'Service charge').trim().slice(0, 120),
+                material_sku: '', quantity: 1, unit: '', unit_price: round2(Number(values.amount)), amount: round2(Number(values.amount)),
+              }]
+            : [];
+        const breakdown = costBreakdown(technical, fees);
+        values.charges = breakdown;
+        values.amount = round2(breakdown.reduce((sum, line) => sum + line.amount, 0));
+        if (!(Number(values.amount) > 0)) throw badRequest('The bill total must be greater than zero.');
         const billToId = String(incident.bill_to_customer_id ?? '').trim();
         if (billToId) {
           const owner = await repo.getRowById('app_users', billToId);
@@ -1635,6 +1777,10 @@ export const resourceService = {
           } else {
             throw badRequest('Register the installed asset, or state why no new asset was installed, before completing the job order.');
           }
+          // How much of each released material was used — the rest must come back.
+          const jobRef = String(currentJob.ref_code ?? '');
+          const released = releasedQtyBySku(jobRef, await repo.findRowsBy('material_requests', 'job_order_ref', jobRef));
+          if (released.size) values.used_materials = checkUsedMaterials(body.used_materials, released);
         }
       }
     }
@@ -1749,8 +1895,11 @@ export const resourceService = {
       if (!owner || owner.role !== 'customer' || owner.is_archived) {
         throw badRequest('Select an active customer account as the billing owner.');
       }
-      // Only registered Maynilad customers (with a CAN) can be billed.
-      if (!String(owner.account_number ?? '').trim()) {
+      // Only registered Maynilad customers (with a CAN) can be billed — except
+      // for a New Water Connection: paying its Application Fee is what gives
+      // the applicant a CAN.
+      const incidentType = String(values.type ?? (await repo.getRowById('incidents', id))?.type ?? '');
+      if (incidentType !== NEW_CONNECTION_TYPE && !String(owner.account_number ?? '').trim()) {
         throw badRequest('Only a registered customer (with a CAN) can be the billing owner. The Commercial Department generates the CAN.');
       }
       values.bill_to_customer_id = owner.id;
@@ -2053,6 +2202,9 @@ export const resourceService = {
       await repo.listRows('team_schedules', { archived: 'all' });
     }
 
+    // A bill before staff settle it — to spot an Application Fee being paid.
+    const billBefore = entity === 'payments' && !isCustomerPayment ? await repo.getRowById(def.table, id) : null;
+
     let registeredAsset: Row | null = null;
     if (completionAsset) {
       try {
@@ -2079,6 +2231,17 @@ export const resourceService = {
           ...registeredAsset,
           registered_on_completion_of: row.ref_code,
         });
+      }
+      // Application Fee paid → the customer becomes a registered Maynilad
+      // customer: their CAN is generated now. The payment itself is already
+      // saved, so a failure here only leaves the CAN to be generated by hand.
+      if (billBefore && String(billBefore.status) !== 'paid' && String(row.status) === 'paid' && hasApplicationFee(row) && row.customer_id) {
+        try {
+          const can = await authService.grantCanForApplicationFee(String(row.customer_id), user, String(row.ref_code ?? ''));
+          if (can) row.generated_can = can;
+        } catch (err) {
+          console.warn(`[resource] bill ${String(row.ref_code)}: could not generate the CAN after the Application Fee was paid:`, err);
+        }
       }
       if (isMaterialReturn && returnJobOrder) {
         // Keep the job order's material cost honest: returned stock was not used.

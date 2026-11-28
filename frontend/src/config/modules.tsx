@@ -837,6 +837,82 @@ function JobOrderTargetButton({ c }: { c: RowActionCtx }) {
  * Team leader's last step on an ongoing job order: register the asset that was
  * installed (linked to this job order), or state why no new asset was installed.
  */
+/* ------------------------------------- Unused materials of a job order (#4.4) */
+interface ReleasedMaterialQty { material_sku: string; material_name: string; unit: string; released: number }
+
+/** How much of each inventory item this job order's MRFs took out of stock (mirrors the backend). */
+function releasedMaterialsOf(jobOrderRef: string, mrfs: EntityRow[]): ReleasedMaterialQty[] {
+  const bySku = new Map<string, ReleasedMaterialQty>();
+  for (const mrf of mrfs) {
+    if (String(mrf.job_order_ref ?? '') !== jobOrderRef || !isMrfRow(mrf) || !mrf.stock_deducted || mrf.archived) continue;
+    if (String(mrf.status) === 'rejected') continue;
+    for (const raw of Array.isArray(mrf.items) ? (mrf.items as EntityRow[]) : []) {
+      const sku = String(raw.material_sku ?? '').trim();
+      if (!sku || raw.amount === undefined) continue; // custom items are bought outside inventory
+      const entry = bySku.get(sku) ?? { material_sku: sku, material_name: String(raw.material_name ?? sku), unit: String(raw.unit ?? ''), released: 0 };
+      entry.released += Number(raw.quantity ?? 0);
+      bySku.set(sku, entry);
+    }
+  }
+  return [...bySku.values()];
+}
+
+/** Released vs used / returned / damaged, per material — computed by the backend. */
+interface MaterialAccountingItem extends ReleasedMaterialQty { used: number; returned: number; damaged: number; unaccounted: number }
+interface MaterialAccounting { items: MaterialAccountingItem[]; unaccounted_total: number }
+const materialAccountingOf = (row: EntityRow): MaterialAccounting | null =>
+  row.material_accounting && typeof row.material_accounting === 'object' ? (row.material_accounting as MaterialAccounting) : null;
+/** What a job order's team leader recorded as used, per material code. */
+const usedQtyOf = (row: EntityRow | undefined, sku: string): number | null => {
+  const used = row && Array.isArray(row.used_materials) ? (row.used_materials as EntityRow[]) : [];
+  const entry = used.find((u) => String(u.material_sku ?? '') === sku);
+  return entry ? Number(entry.quantity ?? 0) : null;
+};
+
+/** Staff view: released vs used, returned and reported damaged, and what is still out. */
+function MaterialAccountingView({ row }: { row: EntityRow }) {
+  const acc = materialAccountingOf(row);
+  if (!acc || !acc.items.length) return null;
+  return (
+    <>
+      <p className="detail-section-title">Unused Materials Check</p>
+      {acc.unaccounted_total > 0 ? (
+        <p className="material-accounting-warn">
+          Unused materials not yet returned. The team leader must return them (Materials → Log Leftovers).
+        </p>
+      ) : (
+        <p className="material-accounting-ok">Every released material is used, returned or reported.</p>
+      )}
+      <div className="mrf-items-table-wrap">
+        <table className="mrf-items-table">
+          <thead>
+            <tr>
+              <th>Material</th>
+              <th className="num">Released</th>
+              <th className="num">Used</th>
+              <th className="num">Returned</th>
+              <th className="num">Damaged</th>
+              <th className="num">Not returned</th>
+            </tr>
+          </thead>
+          <tbody>
+            {acc.items.map((i) => (
+              <tr key={i.material_sku}>
+                <td>{i.material_name}<small style={{ display: 'block', color: 'var(--muted)' }}>{i.material_sku}</small></td>
+                <td className="num">{i.released} {i.unit}</td>
+                <td className="num">{i.used}</td>
+                <td className="num">{i.returned}</td>
+                <td className="num">{i.damaged}</td>
+                <td className="num">{i.unaccounted > 0 ? <span className="status overdue">{i.unaccounted} {i.unit}</span> : '0'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 function CompleteJobOrderButton({ c }: { c: RowActionCtx }) {
   const { notify } = useToast();
   const { stats } = useStats();
@@ -850,6 +926,10 @@ function CompleteJobOrderButton({ c }: { c: RowActionCtx }) {
   const [condition, setCondition] = useState('good');
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  // Released materials and how many of each were used (the rest must be returned).
+  const [released, setReleased] = useState<ReleasedMaterialQty[]>([]);
+  const [usedQty, setUsedQty] = useState<Record<string, string>>({});
+  const [loadingReleased, setLoadingReleased] = useState(false);
 
   if (c.archived || String(c.row.status) !== 'in_progress') return null;
 
@@ -863,10 +943,26 @@ function CompleteJobOrderButton({ c }: { c: RowActionCtx }) {
     setLifespan('10');
     setCondition('good');
     setReason('');
+    setReleased([]);
+    setUsedQty({});
     setOpen(true);
+    setLoadingReleased(true);
+    resourceService.list('material-requests')
+      .then((mrfs) => setReleased(releasedMaterialsOf(String(c.row.ref_code ?? ''), mrfs)))
+      .catch(() => notify('Could not load the released materials.', 'error'))
+      .finally(() => setLoadingReleased(false));
   };
 
   const save = async () => {
+    if (loadingReleased) return;
+    for (const m of released) {
+      const raw = String(usedQty[m.material_sku] ?? '').trim();
+      const qty = Number(raw);
+      if (raw === '' || !Number.isInteger(qty) || qty < 0 || qty > m.released) {
+        return notify(`Enter how many ${m.unit || 'units'} of "${m.material_name}" were used (0 to ${m.released}).`, 'error');
+      }
+    }
+    const usedMaterials = released.map((m) => ({ material_sku: m.material_sku, quantity: Number(usedQty[m.material_sku]) }));
     let body: Record<string, unknown>;
     if (mode === 'asset') {
       if (!name.trim()) return notify('Enter the name of the installed asset.', 'error');
@@ -890,10 +986,12 @@ function CompleteJobOrderButton({ c }: { c: RowActionCtx }) {
       if (!reason.trim()) return notify('State why no new asset was installed.', 'error');
       body = { status: 'completed', no_asset_reason: reason.trim() };
     }
+    body.used_materials = usedMaterials;
+    const toReturn = released.reduce((sum, m) => sum + (m.released - Number(usedQty[m.material_sku])), 0);
     setSaving(true);
     try {
       await resourceService.update('job-orders', String(c.row.id), body);
-      notify(mode === 'asset' ? 'Asset registered. The job order is now completed.' : 'Job order completed.');
+      notify(`${mode === 'asset' ? 'Asset registered. The job order is now completed.' : 'Job order completed.'}${toReturn > 0 ? ' Return the unused materials: Materials → Log Leftovers.' : ''}`);
       await c.reload();
       setOpen(false);
     } catch (e) {
@@ -968,6 +1066,68 @@ function CompleteJobOrderButton({ c }: { c: RowActionCtx }) {
               />
             </div>
           )}
+          <div className="form-group used-materials-group">
+            <label>Materials Used</label>
+            {loadingReleased ? (
+              <small style={{ color: 'var(--muted)' }}>Loading released materials…</small>
+            ) : released.length === 0 ? (
+              <small style={{ color: 'var(--muted)' }}>No materials were released to this job order.</small>
+            ) : (
+              <>
+                <small style={{ color: 'var(--muted)', display: 'block', marginBottom: 8 }}>
+                  How many of each released material did the team actually use? Whatever was not used must be returned.{' '}
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => setUsedQty(Object.fromEntries(released.map((m) => [m.material_sku, String(m.released)])))}
+                  >
+                    All were used
+                  </button>
+                </small>
+                <div className="mrf-items-table-wrap">
+                  <table className="mrf-items-table used-materials-table">
+                    <thead>
+                      <tr>
+                        <th>Material</th>
+                        <th className="num">Released</th>
+                        <th className="num">Used</th>
+                        <th className="num">To return</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {released.map((m) => {
+                        const raw = usedQty[m.material_sku] ?? '';
+                        const used = Number(raw);
+                        const valid = raw !== '' && Number.isInteger(used) && used >= 0 && used <= m.released;
+                        return (
+                          <tr key={m.material_sku}>
+                            <td>{m.material_name}<small style={{ display: 'block', color: 'var(--muted)' }}>{m.material_sku}</small></td>
+                            <td className="num">{m.released} {m.unit}</td>
+                            <td className="num">
+                              <input
+                                type="number"
+                                min={0}
+                                max={m.released}
+                                step={1}
+                                aria-label={`Used ${m.material_name}`}
+                                value={raw}
+                                onChange={(e) => setUsedQty((prev) => ({ ...prev, [m.material_sku]: e.target.value }))}
+                              />
+                            </td>
+                            <td className="num">
+                              {valid
+                                ? m.released - used > 0 ? <span className="status pending">{m.released - used} {m.unit}</span> : '0'
+                                : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
         </Modal>
       )}
     </>
@@ -1163,7 +1323,7 @@ function BillToCustomerSelect({
 
 /* --------------------------------------------- Itemized charges (#2 / #16) */
 interface ChargeLine {
-  kind: 'material' | 'nonstock' | 'labor' | 'fee' | 'discount';
+  kind: 'material' | 'nonstock' | 'labor' | 'fee' | 'discount' | 'application_fee' | 'guarantee_fee';
   description: string;
   material_sku: string;
   quantity: number;
@@ -1171,13 +1331,128 @@ interface ChargeLine {
   unit_price: number;
   amount: number;
 }
-const CHARGE_KIND_LABEL: Record<ChargeLine['kind'], string> = { material: 'Material', nonstock: 'Non-stock', labor: 'Labor', fee: 'Other fee', discount: 'Discount' };
+const CHARGE_KIND_LABEL: Record<ChargeLine['kind'], string> = {
+  material: 'Material', nonstock: 'Non-stock', labor: 'Labor', fee: 'Other fee', discount: 'Discount',
+  application_fee: 'Application Fee', guarantee_fee: 'Guarantee Fee',
+};
 /** Lines with a quantity and a unit price: inventory materials and non-stock items. */
 const hasQty = (kind: ChargeLine['kind']) => kind === 'material' || kind === 'nonstock';
 /** Discounts are stored as negative amounts; show them as "− ₱ x". */
 const signedMoney = (v: unknown): string => (Number(v) < 0 ? `− ${money(-Number(v))}` : money(v));
 const noChargeLabel = 'No charge — covered by Maynilad';
 const chargeLines = (row: EntityRow): ChargeLine[] => (Array.isArray(row.charges) ? (row.charges as ChargeLine[]) : []);
+/** A line priced per unit: an inventory item (has a code) or a non-stock item. Summary lines are not. */
+const showsQty = (line: ChargeLine) => line.kind === 'nonstock' || (line.kind === 'material' && Boolean(line.material_sku));
+
+/* ----------------------------------------- Cost Breakdown (Commercial, #3.1) */
+/** Concern of a New Water Connection: its bill must carry the Application Fee. */
+const NEW_CONNECTION_TYPE = 'new-connection';
+const isNewConnection = (row?: EntityRow) => String(row?.type ?? '') === NEW_CONNECTION_TYPE;
+interface CommercialFees { application: string; guarantee: string }
+const noFees = (): CommercialFees => ({ application: '', guarantee: '' });
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * What the customer is sent, mirroring the backend: the Technical Team's
+ * materials (non-stock included) and labor summed into one line each, other
+ * fees as priced, then the Application and Guarantee Fees from Commercial.
+ */
+function costBreakdownLines(technical: ChargeLine[], fees: CommercialFees): ChargeLine[] {
+  const line = (kind: ChargeLine['kind'], description: string, amount: number): ChargeLine =>
+    ({ kind, description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
+  const sum = (kinds: ChargeLine['kind'][]) =>
+    round2(technical.filter((l) => kinds.includes(l.kind)).reduce((total, l) => total + Number(l.amount ?? 0), 0));
+  const lines: ChargeLine[] = [];
+  const materials = sum(['material', 'nonstock']);
+  if (materials > 0) lines.push(line('material', 'Materials', materials));
+  const labor = sum(['labor']);
+  if (labor > 0) lines.push(line('labor', 'Labor', labor));
+  for (const l of technical) if (l.kind === 'fee') lines.push(line('fee', l.description, round2(Number(l.amount ?? 0))));
+  const application = round2(Number(fees.application) || 0);
+  const guarantee = round2(Number(fees.guarantee) || 0);
+  if (application > 0) lines.push(line('application_fee', 'Application Fee', application));
+  if (guarantee > 0) lines.push(line('guarantee_fee', 'Guarantee Fee', guarantee));
+  return lines;
+}
+const linesTotal = (lines: ChargeLine[]) => round2(lines.reduce((total, l) => total + Number(l.amount ?? 0), 0));
+
+/** " CAN 12345678 generated …" when settling an Application Fee bill registered the customer. */
+const canGeneratedNote = (bill: EntityRow): string =>
+  bill.generated_can
+    ? ` Application Fee paid: CAN ${String(bill.generated_can)} generated for ${String(bill.customer_name ?? 'the customer')}.`
+    : '';
+
+/** The bill issued for a complaint, if any (its charges are the Cost Breakdown). */
+const billOfIncident = (payments: EntityRow[], incident: EntityRow): EntityRow | undefined =>
+  payments.find((p) => !p.archived && String(p.incident_ref ?? '') === String(incident.ref_code ?? ''));
+
+/**
+ * Commercial's Cost Breakdown step inside the billing form: the Technical
+ * Team's estimate for reference (internal), the Application and Guarantee
+ * Fees only Commercial can set, and a preview of exactly what the customer gets.
+ */
+function CostBreakdownFields({
+  incident,
+  serviceAmount,
+  serviceDescription,
+  fees,
+  onFees,
+}: {
+  incident: EntityRow;
+  /** Amount typed by hand when the Technical Team did not itemize a price. */
+  serviceAmount: number;
+  serviceDescription: string;
+  fees: CommercialFees;
+  onFees: (fees: CommercialFees) => void;
+}) {
+  const technical = chargeLines(incident);
+  const base: ChargeLine[] = technical.length
+    ? technical
+    : serviceAmount > 0
+      ? [{ kind: 'fee', description: serviceDescription.trim() || 'Service charge', material_sku: '', quantity: 1, unit: '', unit_price: serviceAmount, amount: serviceAmount }]
+      : [];
+  const lines = costBreakdownLines(base, fees);
+  const feeInput = (key: keyof CommercialFees, label: string, required: boolean) => (
+    <div className="form-group">
+      <label>{label}{!required && <span className="address-optional"> (optional)</span>}</label>
+      <div className="peso-input">
+        <span>₱</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          placeholder="0.00"
+          value={fees[key]}
+          onChange={(e) => { if (/^\d*(\.\d{0,2})?$/.test(e.target.value)) onFees({ ...fees, [key]: e.target.value }); }}
+        />
+      </div>
+    </div>
+  );
+  return (
+    <div className="cost-breakdown-fields">
+      {technical.length > 0 && (
+        <details className="technical-estimate">
+          <summary>Technical Team estimate <small>(internal, not sent to the customer) · {money(incident.estimated_cost)}</small></summary>
+          <ChargesTable lines={technical} total={incident.estimated_cost} />
+        </details>
+      )}
+      <div className="form-grid">
+        {feeInput('application', 'Application Fee', isNewConnection(incident))}
+        {feeInput('guarantee', 'Guarantee Fee', false)}
+      </div>
+      {isNewConnection(incident) && (
+        <small className="cost-breakdown-note">
+          New Water Connection: once this bill is paid and confirmed, the customer's CAN is generated automatically.
+        </small>
+      )}
+      <div className="form-group">
+        <label>Cost Breakdown <span className="address-optional">(what the customer receives)</span></label>
+        {lines.length > 0
+          ? <ChargesTable lines={lines} total={linesTotal(lines)} />
+          : <small style={{ color: 'var(--muted)' }}>Nothing to bill yet.</small>}
+      </div>
+    </div>
+  );
+}
 
 /** Read-only breakdown — complaint details, the bill, and its printed statement. */
 function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown }) {
@@ -1198,8 +1473,8 @@ function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown })
             <tr key={`${line.kind}-${i}`}>
               <td>{CHARGE_KIND_LABEL[line.kind] ?? line.kind}</td>
               <td>{line.description}{line.material_sku && <small>{line.material_sku}</small>}</td>
-              <td className="num">{hasQty(line.kind) ? `${line.quantity} ${line.unit ?? ''}`.trim() : '—'}</td>
-              <td className="num">{hasQty(line.kind) ? money(line.unit_price) : '—'}</td>
+              <td className="num">{showsQty(line) ? `${line.quantity} ${line.unit ?? ''}`.trim() : '—'}</td>
+              <td className="num">{showsQty(line) ? money(line.unit_price) : '—'}</td>
               <td className="num">{signedMoney(line.amount)}</td>
             </tr>
           ))}
@@ -1871,7 +2146,11 @@ function SiteVisitPlanView({ row }: { row: EntityRow }) {
 
 /** Read-only detail body for a complaint/incident, incl. customer photos + remarks. */
 function IncidentDetail({ row, hideRemarks = false }: { row: EntityRow; hideRemarks?: boolean }) {
+  const { stats } = useStats();
   const hasEstimate = row.estimated_cost !== null && row.estimated_cost !== undefined && Number(row.estimated_cost) > 0;
+  // The Cost Breakdown the Commercial Department sent with the bill.
+  const bill = billOfIncident(stats.payments, row);
+  const breakdown = bill ? chargeLines(bill) : [];
   return (
     <>
       <p className="detail-section-title">Complaint Details</p>
@@ -1891,11 +2170,18 @@ function IncidentDetail({ row, hideRemarks = false }: { row: EntityRow; hideRema
         )}
         <DetailRow label="Filed On">{dateShort(row.created_at)}</DetailRow>
         {hasEstimate && <DetailRow label="Price">{money(row.estimated_cost)}</DetailRow>}
+        {bill && <DetailRow label="Amount Billed">{money(bill.amount)}</DetailRow>}
         {row.billable === false && <DetailRow label="Charge">{noChargeLabel}</DetailRow>}
       </dl>
+      {breakdown.length > 0 && (
+        <>
+          <p className="detail-section-title">Cost Breakdown</p>
+          <ChargesTable lines={breakdown} total={bill?.amount} />
+        </>
+      )}
       {chargeLines(row).length > 0 && (
         <>
-          <p className="detail-section-title">Price Breakdown</p>
+          <p className="detail-section-title">Price Breakdown <span className="address-optional">(Technical Team, internal)</span></p>
           <ChargesTable lines={chargeLines(row)} total={row.estimated_cost} />
           {row.billable === false && <p className="charges-waived">{noChargeLabel} — the customer pays nothing.</p>}
         </>
@@ -2005,6 +2291,7 @@ function IssueBillInline({
   const [users, setUsers] = useState<BillableUser[]>([]);
   // null = follow the customer's senior status; true/false = staff override.
   const [seniorChoice, setSeniorChoice] = useState<boolean | null>(null);
+  const [fees, setFees] = useState<CommercialFees>(noFees);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -2040,7 +2327,9 @@ function IssueBillInline({
   );
   const selectedProfiles = profiles.filter((p) => profileIds.includes(String(p.id)));
   const applySenior = customer?.isSenior === true && (seniorChoice ?? true);
-  const baseAmount = Number(itemized ? incident.estimated_cost : amount) || 0;
+  // The Cost Breakdown total: the price plus Commercial's Application / Guarantee Fees.
+  const baseAmount = round2((Number(itemized ? incident.estimated_cost : amount) || 0)
+    + (Number(fees.application) || 0) + (Number(fees.guarantee) || 0));
 
   const submit = async () => {
     if (noCharge) {
@@ -2057,7 +2346,8 @@ function IssueBillInline({
       return;
     }
     if (!customer?.email) { notify('No registered email found for this customer.', 'error'); return; }
-    if (!(Number(amount) > 0)) { notify('Enter the billing amount.', 'error'); return; }
+    if (isNewConnection(incident) && !(Number(fees.application) > 0)) { notify('Enter the Application Fee of this New Water Connection.', 'error'); return; }
+    if (!(baseAmount > 0)) { notify('Enter the billing amount.', 'error'); return; }
     if (!dueDate) { notify('Set a due date.', 'error'); return; }
     if (selectedProfiles.length === 0) { notify('Select at least one payment profile.', 'error'); return; }
 
@@ -2071,8 +2361,9 @@ function IssueBillInline({
         incident_ref: String(incident.ref_code ?? ''),
         job_order_ref: '',
         service_description: description,
-        amount: Number(amount),
-        charges: chargeLines(incident),
+        amount: Number(amount) || 0,
+        application_fee: Number(fees.application) || 0,
+        guarantee_fee: Number(fees.guarantee) || 0,
         senior_discount: applySenior,
         due_date: dueDate,
         payment_method: selectedProfiles.map((p) => String(p.payment_method)).join(' / '),
@@ -2129,18 +2420,12 @@ function IssueBillInline({
                   ? <small style={{ color: 'var(--muted)', display: 'block', marginTop: 4 }}>{customer.email}</small>
                   : <small style={{ color: '#e25577', display: 'block', marginTop: 4 }}>No registered account email found.</small>}
               </div>
-              {itemized && (
-                <div className="form-group">
-                  <label>Price Breakdown (from the Technical Team)</label>
-                  <ChargesTable lines={chargeLines(incident)} total={incident.estimated_cost} />
-                </div>
-              )}
               <div className="form-group">
                 <label>Charge</label>
                 <div className="charge-choice" role="radiogroup" aria-label="Charge">
                   <label className={!noCharge ? 'is-active' : ''}>
                     <input type="radio" name={`charge-${String(incident.id)}`} checked={!noCharge} onChange={() => setNoCharge(false)} />
-                    <span><strong>With charge</strong><small>Bill the customer {money(incident.estimated_cost)}</small></span>
+                    <span><strong>With charge</strong><small>Send the customer a Cost Breakdown and bill</small></span>
                   </label>
                   <label className={noCharge ? 'is-active' : ''}>
                     <input type="radio" name={`charge-${String(incident.id)}`} checked={noCharge} onChange={() => setNoCharge(true)} />
@@ -2160,16 +2445,23 @@ function IssueBillInline({
                 <label>Service Description</label>
                 <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
               </div>
+              <CostBreakdownFields
+                incident={incident}
+                serviceAmount={itemized ? 0 : Number(amount) || 0}
+                serviceDescription={description}
+                fees={fees}
+                onFees={setFees}
+              />
               <div className="form-grid">
                 <div className="form-group">
-                  <label>Total Amount Due</label>
+                  <label>{itemized ? 'Total Amount Due' : 'Service Price'}</label>
                   <div className="peso-input">
                     <span>₱</span>
                     <input
                       type="text"
                       inputMode="decimal"
                       readOnly={itemized}
-                      value={amount}
+                      value={itemized ? String(baseAmount) : amount}
                       onChange={(e) => { const v = e.target.value; if (/^\d*(\.\d{0,2})?$/.test(v)) setAmount(v); }}
                       onKeyDown={(e) => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }}
                       placeholder="0.00"
@@ -2384,7 +2676,7 @@ function IncidentViewButton({
         .then(({ data }) => {
           setCustomers(data);
           if (findingsEditable && !c.row.bill_to_customer_id) {
-            const complainant = findComplainant(c.row, registeredCustomers(data));
+            const complainant = findComplainant(c.row, isNewConnection(c.row) ? data : registeredCustomers(data));
             if (complainant) setBillToCustomerId(complainant.id);
           }
         })
@@ -2673,11 +2965,16 @@ function IncidentViewButton({
                 <div className="form-group bill-to-reveal" style={{ marginTop: 18, marginBottom: 0 }}>
                   <label>Bill To{freeConcern && <span className="address-optional"> (optional — this concern is normally free)</span>}</label>
                   <BillToCustomerSelect
-                    customers={registeredCustomers(customers)}
+                    customers={isNewConnection(c.row) ? customers : registeredCustomers(customers)}
                     value={billToCustomerId}
                     loading={customersLoading}
                     onChange={setBillToCustomerId}
                   />
+                  {isNewConnection(c.row) && (
+                    <small style={{ color: 'var(--muted)', display: 'block', marginTop: 6 }}>
+                      New Water Connection: the applicant may not have a CAN yet. It is generated once they pay the Application Fee.
+                    </small>
+                  )}
                 </div>
             </>
           )}
@@ -2733,16 +3030,21 @@ export function IncidentsModule({ filter, mine = false, title }: ModuleProps & {
   const manage = !mine && role !== 'customer';
   // Urgency assessment belongs exclusively to the Commercial Department.
   const canManageUrgency = role === 'commercial-department';
+  const { stats } = useStats();
 
   const columns: ModuleColumn[] = [
     { header: 'Ref', cell: (r) => ({ text: String(r.ref_code), strong: true }) },
     { header: 'Category', cell: (r) => ({ text: incidentCategory(r.type).label, swatch: incidentCategory(r.type).color }) },
     { header: 'Concern', cell: (r) => incidentTypeLabel(r.type) },
     {
+      // Staff see the Technical Team's price; a customer sees what they were billed.
       header: 'Price',
-      cell: (r) => (r.billable === false
-        ? { text: 'No charge', status: 'paid' }
-        : Number(r.estimated_cost ?? 0) > 0 ? money(r.estimated_cost) : '—'),
+      cell: (r) => {
+        if (r.billable === false) return { text: 'No charge', status: 'paid' };
+        if (Number(r.estimated_cost ?? 0) > 0) return money(r.estimated_cost);
+        const bill = role === 'customer' ? billOfIncident(stats.payments, r) : undefined;
+        return bill ? money(bill.amount) : '—';
+      },
     },
     { header: 'Description', cell: (r) => String(r.description ?? '') },
     { header: 'Location', cell: (r) => String(r.location ?? '—') },
@@ -2984,6 +3286,7 @@ function JobOrderDetail({ row }: { row: EntityRow }) {
         <p style={{ color: 'var(--muted)', fontSize: 13 }}>Linked complaint {String(row.incident_ref)} not found.</p>
       ) : null}
 
+      <MaterialAccountingView row={row} />
       <JobOrderMaterialCost row={row} />
     </>
   );
@@ -3106,6 +3409,10 @@ function MaterialReturnModal({
   onDone: () => Promise<void>;
 }) {
   const { notify } = useToast();
+  const { stats } = useStats();
+  // What the team leader recorded as used at completion: only the rest is a leftover.
+  const jobOrder = stats.jobOrders.find((j) => String(j.ref_code ?? '').trim().toUpperCase() === jobOrderRef.trim().toUpperCase());
+  const usedKey = JSON.stringify(jobOrder?.used_materials ?? []);
 
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -3157,6 +3464,7 @@ function MaterialReturnModal({
         setRows([...releasedBySku].map(([sku, entry]) => {
           const mat = materials.find((m) => String(m.sku ?? '').trim() === sku);
           const alreadyLogged = loggedQtyBySku[sku] ?? 0;
+          const used = usedQtyOf(jobOrder, sku) ?? 0;
           return {
             id: sku,
             mrfId: entry.mrfId,
@@ -3164,7 +3472,7 @@ function MaterialReturnModal({
             name: entry.name || String(mat?.name ?? sku),
             released: entry.released,
             alreadyLogged,
-            remaining: Math.max(0, entry.released - alreadyLogged),
+            remaining: Math.max(0, entry.released - used - alreadyLogged),
             unit: entry.unit || String(mat?.unit ?? 'units'),
             returnQty: '',
             quality: 'good' as ReturnQuality,
@@ -3176,7 +3484,7 @@ function MaterialReturnModal({
       .catch(() => alive && notify('Could not load released materials.', 'error'))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [jobOrderRef]);
+  }, [jobOrderRef, usedKey]);
 
   const setRow = <K extends keyof ReturnRow>(id: string, field: K, value: ReturnRow[K]) =>
     setRows((prev) => prev.map((r) => r.id === id ? { ...r, [field]: value } : r));
@@ -6900,7 +7208,7 @@ function RecordCashPaymentAction({ c }: { c: RowActionCtx }) {
     if (!paidOn) return notify('Enter the payment date.', 'error');
     setSaving(true);
     try {
-      await resourceService.update('payments', c.row.id, {
+      const settled = await resourceService.update('payments', c.row.id, {
         payment_method: CASH_WALK_IN,
         amount_paid: Number(amount),
         payment_reference: orNumber.trim(),
@@ -6908,7 +7216,7 @@ function RecordCashPaymentAction({ c }: { c: RowActionCtx }) {
         verification_notes: `Walk-in cash payment, OR #${orNumber.trim()}`,
       });
       await Promise.all([c.reload(), reloadStats()]);
-      notify(`Cash payment recorded. Bill ${String(c.row.ref_code ?? '')} is now Paid.`);
+      notify(`Cash payment recorded. Bill ${String(c.row.ref_code ?? '')} is now Paid.${canGeneratedNote(settled)}`);
       setOpen(false);
     } catch (cause) {
       notify(cause instanceof ApiError ? cause.message : 'Could not record the cash payment.', 'error');
@@ -6957,7 +7265,7 @@ function BillingReviewAction({ c }: { c: RowActionCtx }) {
     if (status === 'rejected' && !notes.trim()) return notify('Enter a rejection reason for the customer.', 'error');
     setSaving(true);
     try {
-      await resourceService.update('payments', c.row.id, { status, verification_notes: notes.trim() });
+      const decided = await resourceService.update('payments', c.row.id, { status, verification_notes: notes.trim() });
 
       // Auto-update the linked incident status.
       const incidentRef = String(c.row.incident_ref ?? '').trim();
@@ -6979,7 +7287,7 @@ function BillingReviewAction({ c }: { c: RowActionCtx }) {
       }
 
       await c.reload();
-      notify(status === 'paid' ? 'Payment verified as Paid. Incident marked as Resolved.' : 'Payment rejected; customer may resubmit. Incident marked as Declined.');
+      notify(status === 'paid' ? `Payment verified as Paid. Incident marked as Resolved.${canGeneratedNote(decided)}` : 'Payment rejected; customer may resubmit. Incident marked as Declined.');
       setOpen(false);
     } catch (cause) {
       notify(cause instanceof ApiError ? cause.message : 'Could not review payment.', 'error');
@@ -7115,6 +7423,7 @@ function BillingControls({
   const [works, setWorks] = useState<BillableWork[]>([]);
   const [users, setUsers] = useState<BillingUser[]>([]);
   const [seniorChoice, setSeniorChoice] = useState<boolean | null>(null);
+  const [fees, setFees] = useState<CommercialFees>(noFees);
   const [workKey, setWorkKey] = useState('');
   const [profileIds, setProfileIds] = useState<string[]>([]);
   const [amount, setAmount] = useState('');
@@ -7177,11 +7486,14 @@ function BillingControls({
 
   const applySenior = customer?.isSenior === true && (seniorChoice ?? true);
   const itemizedWork = Boolean(selectedWork && chargeLines(selectedWork.incident).length);
-  const baseAmount = Number(itemizedWork ? selectedWork?.incident.estimated_cost : amount) || 0;
+  // The Cost Breakdown total: the price plus Commercial's Application / Guarantee Fees.
+  const baseAmount = round2((Number(itemizedWork ? selectedWork?.incident.estimated_cost : amount) || 0)
+    + (Number(fees.application) || 0) + (Number(fees.guarantee) || 0));
 
   const selectWork = (key: string) => {
     setWorkKey(key);
     setSeniorChoice(null);
+    setFees(noFees());
     const work = works.find((item) => item.key === key);
     setDescription(String(work?.incident.description ?? ''));
     setAmount(Number(work?.incident.estimated_cost ?? 0) > 0 ? String(work?.incident.estimated_cost) : '');
@@ -7193,7 +7505,8 @@ function BillingControls({
   const issueBill = async () => {
     if (!selectedWork) { notify('Select an incident with status Billing.', 'error'); return; }
     if (!customer?.email) { notify('No registered account email found for this customer.', 'error'); return; }
-    if (!(Number(amount) > 0)) { notify('Enter the billing amount.', 'error'); return; }
+    if (isNewConnection(selectedWork.incident) && !(Number(fees.application) > 0)) { notify('Enter the Application Fee of this New Water Connection.', 'error'); return; }
+    if (!(baseAmount > 0)) { notify('Enter the billing amount.', 'error'); return; }
     if (!dueDate) { notify('Set a due date.', 'error'); return; }
     if (selectedProfiles.length === 0) {
       notify('Select at least one payment profile, or add one via Payment Options.', 'error'); return;
@@ -7216,9 +7529,10 @@ function BillingControls({
         incident_ref: String(selectedWork.incident.ref_code ?? ''),
         job_order_ref: '',
         service_description: description,
-        charges: selectedWork.incident ? chargeLines(selectedWork.incident) : [],
         notes: '',
-        amount: Number(amount),
+        amount: Number(amount) || 0,
+        application_fee: Number(fees.application) || 0,
+        guarantee_fee: Number(fees.guarantee) || 0,
         senior_discount: applySenior,
         due_date: dueDate,
         ...paymentFields,
@@ -7227,7 +7541,7 @@ function BillingControls({
       await onCreated();
       notify('Bill issued to the customer.');
       setIssueOpen(false);
-      setWorkKey(''); setAmount(''); setDueDate(''); setDescription(''); setProfileIds([]);
+      setWorkKey(''); setAmount(''); setDueDate(''); setDescription(''); setProfileIds([]); setFees(noFees());
     } catch (cause) {
       notify(cause instanceof ApiError ? cause.message : 'Could not issue the bill.', 'error');
     } finally { setSaving(false); }
@@ -7292,8 +7606,18 @@ function BillingControls({
           </div>
         )}
 
+        {selectedWork && (
+          <CostBreakdownFields
+            incident={selectedWork.incident}
+            serviceAmount={itemizedWork ? 0 : Number(amount) || 0}
+            serviceDescription={description}
+            fees={fees}
+            onFees={setFees}
+          />
+        )}
+
         <div className="form-grid">
-          <div className="form-group"><label>Total Amount Due</label><div className="peso-input"><span>₱</span><input type="text" inputMode="decimal" readOnly={Boolean(selectedWork && chargeLines(selectedWork.incident).length)} value={amount} onChange={(e) => { const next = e.target.value; if (/^\d*(\.\d{0,2})?$/.test(next)) setAmount(next); }} onKeyDown={(e) => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }} placeholder="0.00" /></div></div>
+          <div className="form-group"><label>{itemizedWork || !selectedWork ? 'Total Amount Due' : 'Service Price'}</label><div className="peso-input"><span>₱</span><input type="text" inputMode="decimal" readOnly={itemizedWork} value={itemizedWork ? String(baseAmount) : amount} onChange={(e) => { const next = e.target.value; if (/^\d*(\.\d{0,2})?$/.test(next)) setAmount(next); }} onKeyDown={(e) => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); }} placeholder="0.00" /></div></div>
           <div className="form-group"><label>Due Date</label><input type="date" min={todayISO()} value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></div>
         </div>
 

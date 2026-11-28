@@ -184,6 +184,21 @@ export function useStats(): StatsValue {
 /* --------------------------------------------------- Derived insights ----- */
 const isOpen = (i: EntityRow) => i.status !== 'resolved';
 
+/** Completed job orders with released materials not used, returned or reported damaged (#4.4). */
+function unreturnedMaterials(jobOrders: EntityRow[]): EntityRow[] {
+  return jobOrders.filter((j) => {
+    const acc = j.material_accounting as { unaccounted_total?: number } | null | undefined;
+    return !j.archived && Number(acc?.unaccounted_total ?? 0) > 0;
+  });
+}
+/** "1 pc Degree Bend, 2 m Pipe" — what a job order still has to return. */
+function unreturnedText(job: EntityRow): string {
+  const acc = job.material_accounting as { items?: { material_name: string; unit: string; unaccounted: number }[] } | null | undefined;
+  return (acc?.items ?? []).filter((i) => i.unaccounted > 0).map((i) => `${i.unaccounted} ${i.unit} ${i.material_name}`.replace(/\s+/g, ' ')).join(', ');
+}
+const unreturnedKey = (job: EntityRow) =>
+  `unreturned:${String(job.id)}:${Number((job.material_accounting as { unaccounted_total?: number } | null)?.unaccounted_total ?? 0)}`;
+
 export interface Alert {
   /** Stable identity for read/seen tracking — independent of the user's name. */
   key: string;
@@ -285,6 +300,7 @@ export function buildAlerts(stats: DashboardStats, role: string, fullName: strin
   const activeWaste = stats.wasteDisposals.filter((w) => !w.archived);
   const wasteToDispose = activeWaste.filter((w) => w.status === 'pending_disposal' || w.status === 'rejected');
   const wasteToVerify = activeWaste.filter((w) => w.status === 'disposed');
+  const unreturned = unreturnedMaterials(stats.jobOrders);
 
   // Which sidebar view each alert kind opens, per role.
   const incView = role === 'general-manager' ? 'incidents' : role === 'zone-specialist' ? 'investigations' : 'joborders';
@@ -450,6 +466,27 @@ export function buildAlerts(stats: DashboardStats, role: string, fullName: strin
     if (pendingSupplies.length) alerts.push({ key: aggKey('supplies', pendingSupplies), view: 'requests', icon: 'package', title: `${pendingSupplies.length} supply request(s) pending`, detail: 'Awaiting fulfillment', tone: 'warn' });
   }
 
+  // Unused materials not yet returned: the Inventory Officer and GM follow up,
+  // the team leader of the job order is reminded to return them.
+  const unreturnedAlert = (j: EntityRow, view: string, leader: boolean): Alert => ({
+    key: unreturnedKey(j),
+    view,
+    icon: 'package-x',
+    title: leader
+      ? `Return the unused materials of ${String(j.ref_code ?? '')}`
+      : `${String(j.ref_code ?? '')}: unused materials not yet returned`,
+    detail: `${unreturnedText(j)}${leader ? ' · Materials → Log Leftovers' : ` · Team leader ${String(j.team_leader ?? '—')}`}`.slice(0, 120),
+    tone: 'danger',
+  });
+  if (role === 'inventory-officer' || role === 'general-manager') {
+    unreturned.forEach((j) => alerts.push(unreturnedAlert(j, role === 'inventory-officer' ? 'mrf' : 'joborders', false)));
+  }
+  if (['contractor', 'inhouse-team'].includes(role)) {
+    unreturned
+      .filter((j) => String(j.team_leader ?? '').trim().toLowerCase() === fullName.trim().toLowerCase())
+      .forEach((j) => alerts.push(unreturnedAlert(j, 'joborders', true)));
+  }
+
   // Requesters hear about each step of their own MRFs.
   if (['technical-team', 'contractor', 'inhouse-team'].includes(role)) {
     const requestsView = role === 'technical-team' ? 'materials' : 'requests';
@@ -499,6 +536,7 @@ export function buildBadgeItems(stats: DashboardStats, role: string, fullName: s
   const activeWaste = stats.wasteDisposals.filter((w) => !w.archived);
   const wasteToDispose = activeWaste.filter((w) => w.status === 'pending_disposal' || w.status === 'rejected').map(wasteBadgeId);
   const wasteToVerify = activeWaste.filter((w) => w.status === 'disposed').map(wasteBadgeId);
+  const unreturnedJobs = unreturnedMaterials(stats.jobOrders).map(unreturnedKey);
 
   const unlevedUsers = stats.users
     .filter((u) => !u.isArchived && JOB_LEVEL_ROLES.has(u.role) && u.jobLevel === null)
@@ -521,9 +559,9 @@ export function buildBadgeItems(stats: DashboardStats, role: string, fullName: s
     case 'technical-team':
       return { joborders: activeJobs };
     case 'inventory-officer':
-      return { materials: [...outOfStock, ...lowStock], mrf: [...mrfsToVerify, ...mrfsToRelease, ...pendingPurchases], waste: wasteToDispose };
+      return { materials: [...outOfStock, ...lowStock], mrf: [...mrfsToVerify, ...mrfsToRelease, ...pendingPurchases, ...unreturnedJobs], waste: wasteToDispose };
     case 'general-manager':
-      return { incidents: open, requests: [...mrfsToApprove, ...pendingSupplies, ...pendingPurchases], advisories: draftAdv, payments: overduePayments, inventory: [...outOfStock, ...lowStock], users: unlevedUsers, waste: wasteToVerify };
+      return { incidents: open, joborders: unreturnedJobs, requests: [...mrfsToApprove, ...pendingSupplies, ...pendingPurchases], advisories: draftAdv, payments: overduePayments, inventory: [...outOfStock, ...lowStock], users: unlevedUsers, waste: wasteToVerify };
     case 'commercial-department':
       return { incidents: [...sitePlanItems, ...findingsToReview(stats.incidents).map(findingsBadgeId)], billing: billingReviewItems };
     default:

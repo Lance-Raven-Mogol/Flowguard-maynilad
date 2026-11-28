@@ -92,7 +92,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
     numeric: ['estimated_cost'],
     nullable: ['scheduled_date', 'scheduled_start_time', 'scheduled_end_time', 'target_completion_date'],
     // asset_tag / no_asset_reason are set server-side when the team leader completes the job.
-    critical: ['schedule_period', 'scheduled_start_time', 'scheduled_end_time', 'target_completion_date', 'asset_tag', 'no_asset_reason'],
+    critical: ['schedule_period', 'scheduled_start_time', 'scheduled_end_time', 'target_completion_date', 'asset_tag', 'no_asset_reason', 'used_materials'],
     autoKeys: [{ column: 'ref_code', prefix: 'JO-2026', digits: 3 }],
   },
 

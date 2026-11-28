@@ -6763,6 +6763,15 @@ input:checked + .slider:before {
 }
 
 .charges-waived { margin: 8px 0 0; font-weight: 600; color: #16a37b; }
+
+/* Commercial's Cost Breakdown step in the billing form. */
+.cost-breakdown-fields { display: grid; gap: 12px; margin-bottom: 4px; min-width: 0; }
+.cost-breakdown-fields .form-group { margin-bottom: 0; }
+.technical-estimate { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); padding: 10px 14px; }
+.technical-estimate summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-soft); }
+.technical-estimate summary small { font-weight: 500; color: var(--muted); }
+.technical-estimate[open] summary { margin-bottom: 10px; }
+.cost-breakdown-note { display: block; padding: 8px 12px; border-radius: 10px; background: #e8f0fe; color: #2f6fdb; font-size: 12.5px; }
 .charge-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
 .charge-choice label { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid #e3e8f0; border-radius: 12px; cursor: pointer; }
 .charge-choice label.is-active { border-color: var(--blue, #2563eb); background: #f3f7ff; }
@@ -7129,3 +7138,9 @@ input:checked + .slider:before {
   }
   .batch-card-price em { margin: 0; justify-self: end; }
 }
+
+/* Unused materials of a job order (#4.4). */
+.link-button { padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.used-materials-table input { width: 84px; height: 34px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; text-align: right; }
+.material-accounting-warn { margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: #fdebf2; color: #d6447a; font-size: 13px; font-weight: 600; }
+.material-accounting-ok { margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: #e3f8f0; color: #16a37b; font-size: 13px; font-weight: 600; }

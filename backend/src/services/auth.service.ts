@@ -30,7 +30,7 @@ async function audit(action: string, actor: string | undefined, actorRole: strin
       case 'role_change': desc = `Manager changed "${name}"'s role from ${fmtRole(details.from as string)} to ${fmtRole(details.to as string)}`; break;
       case 'resign': desc = `Manager resigned the account "${name}"`; break;
       case 'reactivate': desc = `Manager reactivated the account "${name}"`; break;
-      case 'can_generated': desc = `CAN ${String(details.account_number ?? '')} generated for "${name}": now a registered customer`; break;
+      case 'can_generated': desc = `CAN ${String(details.account_number ?? '')} generated for "${name}": now a registered customer${details.application_fee_bill ? ` (Application Fee paid, bill ${String(details.application_fee_bill)})` : ''}`; break;
       case 'auto_deactivate': desc = `Account "${name}" was deactivated: not a registered customer within ${REGISTRATION_WINDOW_MONTHS} months`; break;
       case 'profile_update': desc = `Updated profile information`; break;
       case 'password_change': desc = `Changed password`; break;
@@ -93,6 +93,17 @@ async function generateAccountNumber(): Promise<string> {
     if (!(await userRepo.findByAccountNumber(candidate))) return candidate;
   }
   throw conflict('Could not generate a unique CAN. Please try again.');
+}
+
+/** Give a customer a new CAN and log who did it (and why, in `details`). */
+async function assignCan(user: User, actorUser: PublicUser, details: Record<string, unknown> = {}): Promise<User> {
+  const accountNumber = await generateAccountNumber();
+  const updated = await userRepo.update(user.id, { accountNumber });
+  if (!updated) throw notFound('Customer account not found.');
+  await audit('can_generated', actorUser.fullName, actorUser.role, user.id, updated.email, {
+    ...details, target_name: updated.fullName, account_number: accountNumber,
+  });
+  return updated;
 }
 
 /** Deactivates the account now if its registration window has run out. */
@@ -457,13 +468,20 @@ export const authService = {
     if (!user || user.role !== 'customer') throw notFound('Customer account not found.');
     if (user.isArchived) throw conflict('This account is deactivated. The General Manager must reactivate it first.');
     if (isRegisteredCustomer(user)) throw conflict(`This customer already has CAN ${user.accountNumber}.`);
-    const accountNumber = await generateAccountNumber();
-    const updated = await userRepo.update(userId, { accountNumber });
-    if (!updated) throw notFound('Customer account not found.');
-    await audit('can_generated', actorUser.fullName, actorUser.role, userId, updated.email, {
-      target_name: updated.fullName, account_number: accountNumber,
-    });
-    return toPublicUser(updated);
+    return toPublicUser(await assignCan(user, actorUser));
+  },
+
+  /**
+   * Paying the Application Fee of a New Water Connection makes the customer a
+   * registered Maynilad customer: the CAN is generated automatically when the
+   * Commercial Department confirms that payment. Returns the new CAN, or null
+   * when the customer already has one (or the account can't get one).
+   */
+  async grantCanForApplicationFee(userId: string, actorUser: PublicUser, billRef: string): Promise<string | null> {
+    const user = await userRepo.findById(userId);
+    if (!user || user.role !== 'customer' || user.isArchived || isRegisteredCustomer(user)) return null;
+    const updated = await assignCan(user, actorUser, { application_fee_bill: billRef });
+    return updated.accountNumber ?? null;
   },
 
   async archiveUser(userId: string, actorUser?: PublicUser, reason?: string): Promise<void> {
