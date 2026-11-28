@@ -46,7 +46,8 @@ export interface User {
   registrationDeadline?: string | null;
 }
 
-export type StatusTone = 'paid' | 'pending' | 'overdue';
+/** paid = green, pending = amber, overdue = red, info = blue, muted = grey. */
+export type StatusTone = 'paid' | 'pending' | 'overdue' | 'info' | 'muted';
 export type BadgeTone = 'high' | 'medium' | 'low';
 
 export interface Metric {
@@ -67,6 +68,8 @@ export interface TableCell {
   swatch?: string;
   /** 0–1 fill for a small progress bar under the (status) pill. */
   meter?: number;
+  /** A smaller second line under the value, e.g. the time slot under a date. */
+  sub?: string;
 }
 
 export interface TableRow {

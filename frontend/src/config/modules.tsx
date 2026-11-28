@@ -1163,7 +1163,7 @@ function BillToCustomerSelect({
 
 /* --------------------------------------------- Itemized charges (#2 / #16) */
 interface ChargeLine {
-  kind: 'material' | 'labor' | 'fee' | 'discount';
+  kind: 'material' | 'nonstock' | 'labor' | 'fee' | 'discount';
   description: string;
   material_sku: string;
   quantity: number;
@@ -1171,7 +1171,9 @@ interface ChargeLine {
   unit_price: number;
   amount: number;
 }
-const CHARGE_KIND_LABEL: Record<ChargeLine['kind'], string> = { material: 'Material', labor: 'Labor', fee: 'Other fee', discount: 'Discount' };
+const CHARGE_KIND_LABEL: Record<ChargeLine['kind'], string> = { material: 'Material', nonstock: 'Non-stock', labor: 'Labor', fee: 'Other fee', discount: 'Discount' };
+/** Lines with a quantity and a unit price: inventory materials and non-stock items. */
+const hasQty = (kind: ChargeLine['kind']) => kind === 'material' || kind === 'nonstock';
 /** Discounts are stored as negative amounts; show them as "− ₱ x". */
 const signedMoney = (v: unknown): string => (Number(v) < 0 ? `− ${money(-Number(v))}` : money(v));
 const noChargeLabel = 'No charge — covered by Maynilad';
@@ -1196,8 +1198,8 @@ function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown })
             <tr key={`${line.kind}-${i}`}>
               <td>{CHARGE_KIND_LABEL[line.kind] ?? line.kind}</td>
               <td>{line.description}{line.material_sku && <small>{line.material_sku}</small>}</td>
-              <td className="num">{line.kind === 'material' ? `${line.quantity} ${line.unit}` : '—'}</td>
-              <td className="num">{line.kind === 'material' ? money(line.unit_price) : '—'}</td>
+              <td className="num">{hasQty(line.kind) ? `${line.quantity} ${line.unit ?? ''}`.trim() : '—'}</td>
+              <td className="num">{hasQty(line.kind) ? money(line.unit_price) : '—'}</td>
               <td className="num">{signedMoney(line.amount)}</td>
             </tr>
           ))}
@@ -1220,6 +1222,9 @@ interface ChargeDraft {
   quantity: string;
   description: string;
   amount: string;
+  /** Non-stock items: the unit and the price per unit, entered by the Technical Team. */
+  unit: string;
+  unitPrice: string;
 }
 const newChargeDraft = (kind: ChargeLine['kind']): ChargeDraft => ({
   key: Math.random().toString(36).slice(2),
@@ -1228,7 +1233,14 @@ const newChargeDraft = (kind: ChargeLine['kind']): ChargeDraft => ({
   quantity: '1',
   description: kind === 'labor' ? 'Labor' : '',
   amount: '',
+  unit: '',
+  unitPrice: '',
 });
+/** A number with at most 2 decimals, or '' while typing. */
+const isDecimalInput = (v: string) => /^\d*(\.\d{0,2})?$/.test(v);
+/** Non-stock line total: quantity × the price per unit, to the centavo. */
+const nonstockAmount = (d: ChargeDraft) =>
+  Math.round((Number(d.quantity) || 0) * (Number(d.unitPrice) || 0) * 100) / 100;
 /** "₱100.00 × 10 (Batch #1) + ₱120.00 × 2 (Batch #2)" — where a FIFO-priced quantity comes from. */
 function fifoHint(plan: BatchSlice[], unit: string, fallbackPrice: unknown): string {
   if (plan.length <= 1) return `${money(plan[0]?.unit_price ?? fallbackPrice)} per ${unit}${plan[0]?.batch_no ? ` · Batch #${plan[0].batch_no}` : ''}`;
@@ -1258,7 +1270,9 @@ const chargeDraftsFrom = (row: EntityRow): ChargeDraft[] => {
       sku: line.material_sku,
       quantity: String(line.quantity),
       description: line.description,
-      amount: line.kind === 'material' ? '' : String(line.amount),
+      amount: hasQty(line.kind) ? '' : String(line.amount),
+      unit: line.kind === 'nonstock' ? String(line.unit ?? '') : '',
+      unitPrice: line.kind === 'nonstock' ? String(line.unit_price) : '',
     });
   }
   return drafts;
@@ -1401,7 +1415,7 @@ function ChargesEditor({
   // Materials are priced FIFO: oldest batch first, each at its own price.
   const planOf = (d: ChargeDraft): BatchSlice[] => fifoPlan(materialOf(d.sku), Number(d.quantity) || 0);
   const lineAmount = (d: ChargeDraft) =>
-    d.kind === 'material' ? planTotal(planOf(d)) : Number(d.amount) || 0;
+    d.kind === 'material' ? planTotal(planOf(d)) : d.kind === 'nonstock' ? nonstockAmount(d) : Number(d.amount) || 0;
   const total = drafts.reduce((sum, d) => sum + lineAmount(d), 0);
   const update = (key: string, patch: Partial<ChargeDraft>) =>
     onDrafts(drafts.map((d) => (d.key === key ? { ...d, ...patch } : d)));
@@ -1424,7 +1438,7 @@ function ChargesEditor({
           </div>
         )}
         {drafts.length === 0 && (
-          <p className="charges-empty">No lines yet. Add a material, labor or other fee below.</p>
+          <p className="charges-empty">No lines yet. Add a material, non-stock item, labor or other fee below.</p>
         )}
         {drafts.map((d) => {
           const mat = d.kind === 'material' ? materialOf(d.sku) ?? unpricedOf(d.sku) : undefined;
@@ -1441,6 +1455,22 @@ function ChargesEditor({
                       ? `${money(m.unit_price)} / ${String(m.unit ?? 'unit')}`
                       : 'no unit price'}
                   />
+                ) : d.kind === 'nonstock' ? (
+                  <div className="charge-nonstock-desc">
+                    <input
+                      value={d.description}
+                      aria-label="Non-stock item"
+                      placeholder="e.g. Cement, gravel, sand"
+                      onChange={(e) => update(d.key, { description: e.target.value })}
+                    />
+                    <input
+                      value={d.unit}
+                      aria-label="Unit"
+                      placeholder="Unit (bag)"
+                      maxLength={20}
+                      onChange={(e) => update(d.key, { unit: e.target.value })}
+                    />
+                  </div>
                 ) : (
                   <input
                     value={d.description}
@@ -1448,6 +1478,9 @@ function ChargesEditor({
                     placeholder={d.kind === 'labor' ? 'e.g. 2 plumbers, half day' : 'e.g. Excavation permit'}
                     onChange={(e) => update(d.key, { description: e.target.value })}
                   />
+                )}
+                {d.kind === 'nonstock' && (
+                  <small className="charge-hint">Not in Inventory: enter the quantity and the price per {d.unit.trim() || 'unit'}.</small>
                 )}
                 {mat && (
                   <small className={materialOf(d.sku) ? 'charge-hint' : 'charge-hint is-warn'}>
@@ -1473,6 +1506,31 @@ function ChargesEditor({
                   />
                   <span>{mat ? String(mat.unit ?? 'units') : 'qty'}</span>
                 </div>
+              ) : d.kind === 'nonstock' ? (
+                <div className="charge-nonstock-fields">
+                  <div className="charge-qty-field">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Quantity"
+                      value={d.quantity}
+                      onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { quantity: e.target.value }); }}
+                    />
+                    <span>{d.unit.trim() || 'qty'}</span>
+                  </div>
+                  <div className="charge-peso-field">
+                    <span>₱</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Price per unit"
+                      title="Price per unit"
+                      placeholder="per unit"
+                      value={d.unitPrice}
+                      onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { unitPrice: e.target.value }); }}
+                    />
+                  </div>
+                </div>
               ) : (
                 <div className="charge-peso-field">
                   <span>₱</span>
@@ -1482,7 +1540,7 @@ function ChargesEditor({
                     aria-label="Amount"
                     placeholder="0.00"
                     value={d.amount}
-                    onChange={(e) => { if (/^\d*(\.\d{0,2})?$/.test(e.target.value)) update(d.key, { amount: e.target.value }); }}
+                    onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { amount: e.target.value }); }}
                   />
                 </div>
               )}
@@ -1501,6 +1559,7 @@ function ChargesEditor({
         })}
         <div className="charges-add">
           <button type="button" className="charge-add-btn" onClick={() => onDrafts([...drafts, newChargeDraft('material')])}>+ Material</button>
+          <button type="button" className="charge-add-btn" onClick={() => onDrafts([...drafts, newChargeDraft('nonstock')])}>+ Non-stock item</button>
           <button type="button" className="charge-add-btn" onClick={() => onDrafts([...drafts, newChargeDraft('labor')])}>+ Labor</button>
           <button type="button" className="charge-add-btn" onClick={() => onDrafts([...drafts, newChargeDraft('fee')])}>+ Other fee</button>
         </div>
@@ -1510,7 +1569,7 @@ function ChargesEditor({
         </div>
       </div>
       <small className="charges-footnote">
-        Material prices come from Inventory. This is the full price, not an estimate — the Commercial Department bills it, or marks the complaint as no charge.
+        Material prices come from Inventory. Non-stock items (cement, gravel, sand…) are priced by you. This is the full price, not an estimate — the Commercial Department bills it, or marks the complaint as no charge.
         {priced.length === 0 && ' No inventory item has a unit price yet — set prices in the Material List first.'}
       </small>
     </div>
@@ -2402,6 +2461,10 @@ function IncidentViewButton({
           const problem = d.kind === 'material'
             ? !d.sku ? 'Select a material for every material line.'
               : !Number.isInteger(qty) || qty <= 0 ? 'Enter a whole-number quantity for every material.' : ''
+            : d.kind === 'nonstock'
+              ? !d.description.trim() ? 'Name every non-stock item.'
+                : !(qty > 0) ? `Enter a quantity for "${d.description.trim()}".`
+                  : !(Number(d.unitPrice) > 0) ? `Enter the price per unit of "${d.description.trim()}".` : ''
             : !d.description.trim() ? 'Describe every labor / fee line.'
               : !(Number(d.amount) > 0) ? `Enter an amount for "${d.description.trim()}".` : '';
           if (problem) {
@@ -2412,6 +2475,8 @@ function IncidentViewButton({
         }
         patch.charges = chargeDrafts.map((d) => d.kind === 'material'
           ? { kind: 'material', material_sku: d.sku, quantity: Number(d.quantity) }
+          : d.kind === 'nonstock'
+            ? { kind: 'nonstock', description: d.description.trim(), quantity: Number(d.quantity), unit: d.unit.trim(), unit_price: Number(d.unitPrice) }
           : { kind: d.kind, description: d.description.trim(), amount: Number(d.amount) });
         patch.status = 'for_estimation';
       }
@@ -2791,6 +2856,49 @@ const JOB_STATUS = [
   { value: 'completed', label: 'Completed' },
   { value: 'cancelled', label: 'Cancelled' },
 ];
+/** Each job order status gets its own colour in the table. */
+const JOB_STATUS_TONE: Record<string, StatusTone> = {
+  pending: 'pending',
+  in_progress: 'info',
+  completed: 'paid',
+  cancelled: 'overdue',
+};
+const jobIsOpen = (row: EntityRow) => !['completed', 'cancelled'].includes(String(row.status ?? ''));
+/** Whole days from today to a YYYY-MM-DD date (negative = past). */
+const daysFromToday = (date: string): number =>
+  Math.round((Date.parse(`${date}T00:00:00`) - Date.parse(`${localTodayISO()}T00:00:00`)) / 86_400_000);
+const inDaysText = (days: number) => (days === 1 ? 'Tomorrow' : `In ${days} days`);
+
+/** Schedule column: the date as a coloured pill, the time slot under it. */
+function jobScheduleCell(row: EntityRow): TableCell {
+  const date = String(row.scheduled_date ?? '').slice(0, 10);
+  if (!date) return { text: 'Not scheduled', status: 'muted' };
+  const start = String(row.scheduled_start_time ?? '').slice(0, 5);
+  const end = String(row.scheduled_end_time ?? '').slice(0, 5);
+  const slot = `${String(row.schedule_period ?? 'AM')}${start && end ? ` · ${start}–${end}` : ''}`;
+  if (!jobIsOpen(row)) return { text: dateShort(date), status: 'muted', sub: slot };
+  const days = daysFromToday(date);
+  if (days === 0) return { text: dateShort(date), status: 'pending', sub: `Today · ${slot}` };
+  if (days > 0) return { text: dateShort(date), status: 'info', sub: `${slot} · ${inDaysText(days)}` };
+  return { text: dateShort(date), status: 'muted', sub: slot };
+}
+
+/** Target column: green when done, red when overdue, amber due today, blue upcoming. */
+function jobTargetCell(row: EntityRow): TableCell {
+  const target = jobTarget(row);
+  if (!target.date) return { text: 'Not set', status: 'muted' };
+  const text = dateShort(target.date);
+  const status = String(row.status ?? '');
+  if (status === 'completed') return { text, status: 'paid', sub: 'Job completed' };
+  if (status === 'cancelled') return { text, status: 'muted', sub: 'Cancelled' };
+  if (target.overdue) {
+    const late = -daysFromToday(target.date);
+    return { text, status: 'overdue', sub: `Overdue by ${late} day${late === 1 ? '' : 's'}` };
+  }
+  if (target.dueToday) return { text, status: 'pending', sub: 'Due today' };
+  return { text, status: 'info', sub: inDaysText(daysFromToday(target.date)) };
+}
+
 const ASSIGNED_TEAM_STATUS = JOB_STATUS.filter((status) => ['in_progress', 'completed', 'cancelled'].includes(status.value));
 const jobStatusLabel = (value: unknown): string =>
   JOB_STATUS.find((status) => status.value === String(value ?? ''))?.label ?? titleCase(value);
@@ -3821,17 +3929,9 @@ export function JobOrdersModule({ filter, readOnly = false, title }: ModuleProps
     { header: 'Title', cell: (r) => String(r.title ?? '') },
     { header: 'Team', cell: (r) => String(r.team_name || titleCase(r.team) || '—') },
     { header: 'Assigned To', cell: (r) => String(r.assigned_to ?? '—') },
-    { header: 'Schedule', cell: (r) => jobScheduleText(r) },
-    {
-      header: 'Target',
-      cell: (r) => {
-        const target = jobTarget(r);
-        return target.overdue || target.dueToday
-          ? { text: target.text, status: target.overdue ? 'overdue' : 'pending' }
-          : target.text;
-      },
-    },
-    { header: 'Status', cell: (r) => ({ text: jobStatusLabel(r.status), status: statusTone(r.status) }) },
+    { header: 'Schedule', cell: jobScheduleCell },
+    { header: 'Target', cell: jobTargetCell },
+    { header: 'Status', cell: (r) => ({ text: jobStatusLabel(r.status), status: JOB_STATUS_TONE[String(r.status)] ?? 'muted' }) },
   ];
 
   const fields: ModuleField[] = [

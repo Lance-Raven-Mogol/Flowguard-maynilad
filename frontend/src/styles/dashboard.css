@@ -1099,6 +1099,20 @@ td strong {
   color: #d6447a;
 }
 
+.status.info {
+  background: #e8f0fe;
+  color: #2f6fdb;
+}
+
+.status.muted {
+  background: #eef1f6;
+  color: #6b778c;
+}
+
+/* A value with a smaller second line under it (e.g. a date and its time slot). */
+.cell-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
+.cell-sub { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ----------------------------------------------------- Buttons and badges */
 .btn-view {
   background: var(--blue-50);
@@ -1356,18 +1370,44 @@ td strong {
 .inventory-materials-table th:nth-child(9) { width: 110px; } /* Status */
 .inventory-materials-table th:last-child   { width: 220px; } /* Actions */
 
+/* ── Job Orders table ── 7 data cols + 1 action */
 .job-orders-table table {
   table-layout: fixed;
-  min-width: 1220px; /* wider than the panel → the table scrolls sideways instead of cutting cells */
+  min-width: 1400px; /* wider than the panel → the table scrolls sideways instead of cutting cells */
 }
 
 .job-orders-table th:nth-child(1) { width: 110px; } /* Ref */
-.job-orders-table th:nth-child(2) { width: 240px; } /* Title */
-.job-orders-table th:nth-child(3) { width: 140px; } /* Team */
-.job-orders-table th:nth-child(4) { width: 170px; } /* Assigned To */
+.job-orders-table th:nth-child(2) { width: 195px; } /* Title */
+.job-orders-table th:nth-child(3) { width: 120px; } /* Team */
+.job-orders-table th:nth-child(4) { width: 150px; } /* Assigned To */
 .job-orders-table th:nth-child(5) { width: 170px; } /* Schedule */
-.job-orders-table th:nth-child(6) { width: 150px; } /* Status */
-.job-orders-table th:last-child   { width: 240px; } /* Actions */
+.job-orders-table th:nth-child(6) { width: 150px; } /* Target */
+.job-orders-table th:nth-child(7) { width: 185px; } /* Status */
+.job-orders-table th:last-child   { width: 320px; } /* Actions */
+
+/* Compact rows that still fit a date + its second line without clipping. */
+.job-orders-table td {
+  height: auto;
+  max-height: none;
+  padding: 10px 12px;
+}
+/* Room between the Status pill and the action buttons. */
+.job-orders-table td:nth-last-child(2) { padding-right: 20px; }
+.job-orders-table .status { white-space: nowrap; }
+.job-orders-table .status::before { flex: none; }
+.job-orders-table .cell-stack { gap: 2px; }
+
+/* Actions: buttons on one line, sized to their label; the status select above is slim. */
+.job-orders-table .action-group { gap: 6px; }
+.job-orders-table .action-group select.btn-action { height: 30px; padding-block: 0; }
+.job-orders-table .action-group .btn-row { display: flex; flex-wrap: nowrap; gap: 6px; }
+.job-orders-table .action-group .btn-row .btn-action,
+.job-orders-table .action-group > .btn-action {
+  flex: 1 1 auto;
+  width: auto;
+  height: 30px;
+  padding: 0 10px;
+}
 
 /* Customer ↔ Commercial Department modern support inbox. */
 .support-chat-layout {
@@ -6650,6 +6690,12 @@ input:checked + .slider:before {
 .charge-pill.is-material { color: var(--blue-700); background: var(--blue-50); }
 .charge-pill.is-labor { color: #0b7a5c; background: #e3f6ef; }
 .charge-pill.is-fee { color: #8a5a12; background: #fdf1dc; }
+.charge-pill.is-nonstock { color: #6b3fa0; background: #f1e9fb; }
+/* Non-stock item: name + unit side by side; qty above the price per unit. */
+.charge-nonstock-desc { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; }
+.charge-nonstock-fields { display: grid; gap: 8px; margin-top: 26px; min-width: 0; }
+.charge-nonstock-fields .charge-qty-field,
+.charge-nonstock-fields .charge-peso-field { margin-top: 0; }
 .charges-card select,
 .charges-card input {
   width: 100%;
@@ -6712,7 +6758,7 @@ input:checked + .slider:before {
   .charge-line { grid-template-columns: minmax(0, 1fr) auto 34px; gap: 10px 12px; padding: 14px; }
   .charge-line-head { display: none; }
   .charge-item { grid-column: 1 / -1; }
-  .charge-qty-field, .charge-peso-field, .charge-amount, .charge-remove { margin-top: 0; }
+  .charge-qty-field, .charge-peso-field, .charge-amount, .charge-remove, .charge-nonstock-fields { margin-top: 0; }
   .charges-card .charges-add, .charges-total { padding-left: 14px; padding-right: 14px; }
 }
 

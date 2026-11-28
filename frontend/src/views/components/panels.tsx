@@ -199,6 +199,22 @@ export interface QRLabelProps {
   onClose: () => void;
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Where a scanned QR code should open. VITE_APP_URL wins when set (the
+ * deployed address). On localhost a phone can't reach "localhost", so the dev
+ * server's LAN address is used instead (same Wi-Fi). Otherwise this origin.
+ */
+function qrAppOrigin(): { appOrigin: string; localOnly: boolean } {
+  const configured = (import.meta.env.VITE_APP_URL ?? '').trim().replace(/\/+$/, '');
+  if (configured) return { appOrigin: configured, localOnly: false };
+  const { protocol, hostname, port, origin } = window.location;
+  if (!LOCAL_HOSTS.has(hostname)) return { appOrigin: origin, localOnly: false };
+  if (__LAN_IP__) return { appOrigin: `${protocol}//${__LAN_IP__}${port ? `:${port}` : ''}`, localOnly: false };
+  return { appOrigin: origin, localOnly: true };
+}
+
 /**
  * Printable QR code label for a material.
  * The QR encodes the public URL: <origin>/material/<SKU>
@@ -208,8 +224,7 @@ export function QRLabelModal({ sku, name, supplier, category, unit, onClose }: Q
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Encode the public /material/:sku URL so scanning opens the material detail page directly.
-  const appOrigin = import.meta.env.VITE_APP_URL
-    ?? (window.location.hostname === 'localhost' ? 'https://flowguard-maynilad.vercel.app' : window.location.origin);
+  const { appOrigin, localOnly } = qrAppOrigin();
   const qrText = `${appOrigin}/material/${encodeURIComponent(sku)}`;
 
   useEffect(() => {
@@ -246,6 +261,15 @@ export function QRLabelModal({ sku, name, supplier, category, unit, onClose }: Q
           <p style={{ margin: '12px 0 0', fontSize: 12, color: 'var(--muted)' }}>
             Scan this QR code with any phone camera to read the material details instantly — no app needed.
           </p>
+          <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--muted)', overflowWrap: 'anywhere' }}>
+            Opens <a href={qrText} target="_blank" rel="noreferrer">{qrText}</a>
+          </p>
+          {localOnly && (
+            <p style={{ margin: '6px 0 0', fontSize: 12, color: '#b26b00' }}>
+              This link only works on this computer, so a phone can't open it. Set VITE_APP_URL to the
+              address phones use to reach FlowGuard.
+            </p>
+          )}
         </div>
 
         <div className="modal-footer">

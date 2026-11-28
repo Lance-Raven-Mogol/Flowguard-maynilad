@@ -62,7 +62,8 @@ const MAX_CHARGE_LINES = 30;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 interface ChargeLine {
-  kind: 'material' | 'labor' | 'fee' | 'discount';
+  /** nonstock: not in inventory (cement, gravel, sand…), priced by the Technical Team. */
+  kind: 'material' | 'nonstock' | 'labor' | 'fee' | 'discount';
   description: string;
   material_sku: string;
   quantity: number;
@@ -238,6 +239,15 @@ async function normalizeCharges(raw: unknown): Promise<{ charges: ChargeLine[]; 
       const qty = Number(entry.quantity);
       if (!Number.isInteger(qty) || qty <= 0) throw badRequest(`Enter a whole-number quantity for "${material.name}".`);
       charges.push(...(await fifoChargeLines(material, qty)));
+    } else if (kind === 'nonstock') {
+      const description = String(entry.description ?? '').trim();
+      const unit = String(entry.unit ?? '').trim().slice(0, 20);
+      const qty = round2(Number(entry.quantity));
+      const unitPrice = round2(Number(entry.unit_price));
+      if (!description) throw badRequest('Name every non-stock item.');
+      if (!(qty > 0)) throw badRequest(`Enter a quantity greater than 0 for "${description}".`);
+      if (!(unitPrice > 0)) throw badRequest(`Enter the price per unit of "${description}".`);
+      charges.push({ kind, description, material_sku: '', quantity: qty, unit, unit_price: unitPrice, amount: round2(qty * unitPrice) });
     } else if (kind === 'labor' || kind === 'fee') {
       const description = String(entry.description ?? '').trim();
       const amount = round2(Number(entry.amount));
@@ -245,7 +255,7 @@ async function normalizeCharges(raw: unknown): Promise<{ charges: ChargeLine[]; 
       if (!(amount > 0)) throw badRequest(`Enter an amount greater than 0 for "${description}".`);
       charges.push({ kind, description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
     } else {
-      throw badRequest('Each charge must be a material, labor, or fee.');
+      throw badRequest('Each charge must be a material, non-stock item, labor, or fee.');
     }
   }
   return { charges, total: round2(charges.reduce((sum, line) => sum + line.amount, 0)) };
