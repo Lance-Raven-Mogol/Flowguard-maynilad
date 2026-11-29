@@ -7144,3 +7144,31 @@ input:checked + .slider:before {
 .used-materials-table input { width: 84px; height: 34px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; text-align: right; }
 .material-accounting-warn { margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: #fdebf2; color: #d6447a; font-size: 13px; font-weight: 600; }
 .material-accounting-ok { margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: #e3f8f0; color: #16a37b; font-size: 13px; font-weight: 600; }
+
+/* Price Breakdown by section: I. Installation, II. Tapping (Maynilad estimate format). */
+.charge-section + .charge-section { border-top: 2px solid var(--line-strong); }
+.charge-section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 12px 16px; background: var(--blue-50); border-bottom: 1px solid var(--line); }
+.charge-section-head strong { font-size: 13px; color: var(--text); text-transform: uppercase; letter-spacing: 0.04em; }
+.charge-section-head span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.charges-total small { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.charges-table .charges-section-row td { background: var(--panel-soft); font-weight: 700; color: var(--text); }
+/* Customer-facing Cost Breakdown. */
+.cost-breakdown-table td.num, .cost-breakdown-table th.num { text-align: right; white-space: nowrap; }
+.cost-breakdown-table .cost-breakdown-subtotal td { border-top: 2px solid var(--line-strong); font-weight: 700; color: var(--text); }
+.cost-breakdown-table tfoot th { font-size: 14px; }
+
+/* Per-piece serial labels (#4.5). */
+.piece-labels { display: grid; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.piece-labels-title { margin: 0; font-weight: 700; color: var(--text); }
+.piece-labels small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.piece-labels-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.piece-labels-fields label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-soft); min-width: 0; }
+.piece-labels-fields select, .piece-labels-fields input { height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 9px; min-width: 0; }
+.piece-labels > .btn-secondary { justify-self: start; display: inline-flex; align-items: center; }
+@media (max-width: 520px) { .piece-labels-fields { grid-template-columns: 1fr 1fr; } .piece-labels-fields label:first-child { grid-column: 1 / -1; } }
+/* Public scan page: the scanned piece. */
+.mat-piece { display: grid; gap: 2px; margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: #e8f0fe; }
+.mat-piece strong { font-family: ui-monospace, Consolas, monospace; font-size: 16px; color: #1f4fae; }
+.mat-piece small { color: #3d5a8a; font-size: 12.5px; }
+.mat-piece.is-invalid { background: #fdebf2; }
+.mat-piece.is-invalid strong, .mat-piece.is-invalid small { color: #b8325f; }

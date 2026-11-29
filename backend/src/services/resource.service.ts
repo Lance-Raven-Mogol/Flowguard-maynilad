@@ -62,6 +62,10 @@ const FREE_INCIDENT_TYPES = new Set(['odor-water', 'dirty-water', 'low-pressure'
 const MAX_CHARGE_LINES = 30;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** The two parts of a Maynilad cost estimate: I. Installation and II. Tapping. */
+type ChargeSection = 'installation' | 'tapping';
+const sectionOf = (line: { section?: unknown }): ChargeSection => (line.section === 'tapping' ? 'tapping' : 'installation');
+
 interface ChargeLine {
   /**
    * nonstock: not in inventory (cement, gravel, sand…), priced by the Technical Team.
@@ -69,6 +73,8 @@ interface ChargeLine {
    * customer's Cost Breakdown only.
    */
   kind: 'material' | 'nonstock' | 'labor' | 'fee' | 'discount' | 'application_fee' | 'guarantee_fee';
+  /** Part of the Maynilad cost estimate the line belongs to (default: installation). */
+  section?: ChargeSection;
   description: string;
   material_sku: string;
   quantity: number;
@@ -289,42 +295,50 @@ async function normalizeCharges(raw: unknown): Promise<{ charges: ChargeLine[]; 
   if (!Array.isArray(raw) || raw.length === 0) throw badRequest('Add at least one charge (materials, labor, or other fees).');
   if (raw.length > MAX_CHARGE_LINES) throw badRequest(`A complaint can have at most ${MAX_CHARGE_LINES} charge lines.`);
   // The same material on several lines is priced once for its full quantity,
-  // so the FIFO batches are not counted twice.
+  // so the FIFO batches are not counted twice. It belongs to one section only.
   const entries: Row[] = [];
   for (const entry of raw as Row[]) {
     const sku = String(entry.material_sku ?? '').trim();
+    const section = sectionOf(entry);
     const same = String(entry.kind) === 'material' && sku
       ? entries.find((e) => e.kind === 'material' && e.material_sku === sku)
       : undefined;
+    if (same && same.section !== section) {
+      throw badRequest(`Material ${sku} is listed under both Installation and Tapping. List it under one only.`);
+    }
     const qty = Number(entry.quantity);
     if (same && Number.isInteger(qty) && qty > 0) same.quantity = Number(same.quantity) + qty;
-    else entries.push({ ...entry, material_sku: sku });
+    else entries.push({ ...entry, material_sku: sku, section });
   }
   const charges: ChargeLine[] = [];
   for (const entry of entries) {
     const kind = String(entry.kind ?? '');
+    const section = sectionOf(entry);
     if (kind === 'material') {
       const sku = String(entry.material_sku ?? '').trim();
       const material = sku ? await materialBySku(sku) : undefined;
-      if (!material || material.archived) throw badRequest(`No active inventory item found for SKU "${sku}".`);
+      if (!material || material.archived) throw badRequest(`No active inventory item found for code "${sku}".`);
       const qty = Number(entry.quantity);
       if (!Number.isInteger(qty) || qty <= 0) throw badRequest(`Enter a whole-number quantity for "${material.name}".`);
-      charges.push(...(await fifoChargeLines(material, qty)));
-    } else if (kind === 'nonstock') {
+      charges.push(...(await fifoChargeLines(material, qty)).map((line) => ({ ...line, section })));
+    } else if (kind === 'nonstock' || kind === 'labor') {
+      // Priced by hand: quantity × cost per unit (UM). Older labor lines carry only an amount.
       const description = String(entry.description ?? '').trim();
       const unit = String(entry.unit ?? '').trim().slice(0, 20);
-      const qty = round2(Number(entry.quantity));
-      const unitPrice = round2(Number(entry.unit_price));
-      if (!description) throw badRequest('Name every non-stock item.');
+      const legacy = kind === 'labor' && (entry.unit_price === undefined || entry.unit_price === null) && Number(entry.amount) > 0;
+      const qty = legacy ? 1 : round2(Number(entry.quantity));
+      const unitPrice = round2(Number(legacy ? entry.amount : entry.unit_price));
+      const what = kind === 'labor' ? 'labor (work description)' : 'non-stock item';
+      if (!description) throw badRequest(`Describe every ${what}.`);
       if (!(qty > 0)) throw badRequest(`Enter a quantity greater than 0 for "${description}".`);
-      if (!(unitPrice > 0)) throw badRequest(`Enter the price per unit of "${description}".`);
-      charges.push({ kind, description, material_sku: '', quantity: qty, unit, unit_price: unitPrice, amount: round2(qty * unitPrice) });
-    } else if (kind === 'labor' || kind === 'fee') {
+      if (!(unitPrice > 0)) throw badRequest(`Enter the unit cost of "${description}".`);
+      charges.push({ kind, section, description, material_sku: '', quantity: qty, unit, unit_price: unitPrice, amount: round2(qty * unitPrice) });
+    } else if (kind === 'fee') {
       const description = String(entry.description ?? '').trim();
       const amount = round2(Number(entry.amount));
-      if (!description) throw badRequest(`Describe each ${kind === 'labor' ? 'labor' : 'fee'} charge.`);
+      if (!description) throw badRequest('Describe each fee charge.');
       if (!(amount > 0)) throw badRequest(`Enter an amount greater than 0 for "${description}".`);
-      charges.push({ kind, description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
+      charges.push({ kind, section, description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
     } else {
       throw badRequest('Each charge must be a material, non-stock item, labor, or fee.');
     }
@@ -346,31 +360,60 @@ function commercialFee(value: unknown, label: string): number {
   return fee;
 }
 
+/** VAT on every cost line of the Cost Breakdown — not on the Application Fee or Guarantee Deposit. */
+const VAT_RATE = 0.12;
+/** The cost lines of a Maynilad cost estimate, in order. */
+const COST_PARTS: { section: ChargeSection; kinds: ChargeLine['kind'][]; kind: ChargeLine['kind']; label: string }[] = [
+  { section: 'installation', kinds: ['material', 'nonstock'], kind: 'material', label: 'I. A. Installation Material Cost' },
+  { section: 'installation', kinds: ['labor'], kind: 'labor', label: 'I. B. Installation Labor Cost' },
+  { section: 'tapping', kinds: ['material', 'nonstock'], kind: 'material', label: 'II. A. Tapping Material Cost' },
+  { section: 'tapping', kinds: ['labor'], kind: 'labor', label: 'II. B. Tapping Labor Cost' },
+];
+
 /**
- * The Cost Breakdown the customer sees. The Technical Team's estimate stays
- * internal: its materials (non-stock items included) and labor are summed
- * into one line each, other fees are listed as priced, then the Application
- * and Guarantee Fees that only the Commercial Department sets.
+ * The Cost Breakdown the customer sees, in the Maynilad estimate format. The
+ * Technical Team's itemized estimate stays internal: its materials (non-stock
+ * included) and labor are summed per section (Installation, Tapping), each
+ * with 12% VAT, other fees likewise, then the Application Fee and Guarantee
+ * Deposit set by the Commercial Department. A price typed by hand (no
+ * itemized estimate) is billed as typed, without adding VAT.
  */
-function costBreakdown(technical: ChargeLine[], fees: { application: number; guarantee: number }): ChargeLine[] {
-  const line = (kind: ChargeLine['kind'], description: string, amount: number): ChargeLine =>
-    ({ kind, description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
-  const sum = (kinds: ChargeLine['kind'][]) =>
-    round2(technical.filter((l) => kinds.includes(l.kind)).reduce((total, l) => total + Number(l.amount ?? 0), 0));
+function costBreakdown(technical: ChargeLine[], fees: { application: number; guarantee: number }, vat = true): ChargeLine[] {
+  const tag = vat ? ' (w/ 12% VAT)' : '';
+  const withVat = (amount: number) => round2(vat ? amount * (1 + VAT_RATE) : amount);
+  const line = (kind: ChargeLine['kind'], description: string, amount: number, section?: ChargeSection): ChargeLine =>
+    ({ kind, ...(section ? { section } : {}), description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
   const lines: ChargeLine[] = [];
-  const materials = sum(['material', 'nonstock']);
-  if (materials > 0) lines.push(line('material', 'Materials', materials));
-  const labor = sum(['labor']);
-  if (labor > 0) lines.push(line('labor', 'Labor', labor));
-  for (const l of technical) if (l.kind === 'fee') lines.push(line('fee', l.description, round2(Number(l.amount ?? 0))));
+  for (const part of COST_PARTS) {
+    const subtotal = round2(technical
+      .filter((l) => sectionOf(l) === part.section && part.kinds.includes(l.kind))
+      .reduce((total, l) => total + Number(l.amount ?? 0), 0));
+    if (subtotal > 0) lines.push(line(part.kind, `${part.label}${tag}`, withVat(subtotal), part.section));
+  }
+  for (const l of technical) {
+    if (l.kind === 'fee') lines.push(line('fee', `${l.description}${tag}`, withVat(Number(l.amount ?? 0)), sectionOf(l)));
+  }
   if (fees.application > 0) lines.push(line('application_fee', 'Application Fee', fees.application));
-  if (fees.guarantee > 0) lines.push(line('guarantee_fee', 'Guarantee Fee', fees.guarantee));
+  if (fees.guarantee > 0) lines.push(line('guarantee_fee', 'Guarantee Deposit', fees.guarantee));
   return lines;
 }
 
 /** A bill whose Cost Breakdown includes the Application Fee. */
 const hasApplicationFee = (bill: Row): boolean =>
   Array.isArray(bill.charges) && (bill.charges as ChargeLine[]).some((l) => l.kind === 'application_fee');
+
+/**
+ * Mat Code of a new inventory item: the number in the Maynilad Stock Material
+ * Catalogue (e.g. 351 for BEND:PIPE;2IN,45 DEG,MI,FTE). Required and unique.
+ */
+async function checkMatCode(value: unknown): Promise<string> {
+  const code = String(value ?? '').trim();
+  if (!code) throw badRequest('Enter the Mat Code from the Maynilad Stock Material Catalogue.');
+  if (!/^\d{1,20}$/.test(code)) throw badRequest('The Mat Code is numbers only, as in the Stock Material Catalogue (e.g. 351).');
+  const taken = await repo.findRowsBy('materials', 'sku', code);
+  if (taken.length) throw conflict(`Mat Code ${code} is already used by "${String(taken[0].name ?? '')}".`);
+  return code;
+}
 
 /** Senior citizen discount on a customer's bill (Terms and Conditions). */
 const SENIOR_DISCOUNT_RATE = 0.2;
@@ -1280,6 +1323,9 @@ export const resourceService = {
 
     if (entity === 'waste-disposals') await prepareWasteCreate(user, values);
 
+    // Mat Code (#4.3): a new item is coded from the Maynilad Stock Material Catalogue.
+    if (entity === 'materials') values.sku = await checkMatCode(values.sku);
+
     for (const field of def.required) {
       if (values[field] === undefined || values[field] === '' || values[field] === null) {
         throw badRequest(`"${field}" is required.`);
@@ -1421,7 +1467,7 @@ export const resourceService = {
         // the Technical Team's itemized estimate.
         const fees = {
           application: commercialFee(body.application_fee, 'Application Fee'),
-          guarantee: commercialFee(body.guarantee_fee, 'Guarantee Fee'),
+          guarantee: commercialFee(body.guarantee_fee, 'Guarantee Deposit'),
         };
         if (String(incident.type ?? '') === NEW_CONNECTION_TYPE && !(fees.application > 0)) {
           throw badRequest('A New Water Connection bill needs the Application Fee.');
@@ -1434,7 +1480,7 @@ export const resourceService = {
                 material_sku: '', quantity: 1, unit: '', unit_price: round2(Number(values.amount)), amount: round2(Number(values.amount)),
               }]
             : [];
-        const breakdown = costBreakdown(technical, fees);
+        const breakdown = costBreakdown(technical, fees, itemized);
         values.charges = breakdown;
         values.amount = round2(breakdown.reduce((sum, line) => sum + line.amount, 0));
         if (!(Number(values.amount) > 0)) throw badRequest('The bill total must be greater than zero.');
@@ -2073,6 +2119,8 @@ export const resourceService = {
 
     const currentMaterial = entity === 'materials' ? await repo.getRowById(def.table, id) : null;
     if (entity === 'materials' && !currentMaterial) throw notFound('Record not found.');
+    // The Mat Code identifies the item everywhere (MRFs, batches, QR labels): it never changes.
+    if (entity === 'materials' && currentMaterial && 'sku' in values) delete values.sku;
     // Read before the write — the row object may be updated in place.
     const previousQuantity = Number(currentMaterial?.quantity ?? 0);
 

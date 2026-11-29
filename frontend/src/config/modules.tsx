@@ -3,7 +3,7 @@
  * each FlowGuard module from the paper (incidents, job orders, inventory,
  * material requests, assets + health scoring, advisories, users) to live data.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import type { BadgeTone, Metric, ResourceTable, StatusTone, TableCell } from '../models/types';
 import { ROLES } from '../models/types';
@@ -18,7 +18,7 @@ import { ImageUpload, LiveModule, StatusSelect, type ModuleColumn, type ModuleFi
 import { DataTable } from '../views/components/DataTable';
 import { Modal } from '../views/components/Modal';
 import { ActionButton, PanelHead, QRLabelModal } from '../views/components/panels';
-import { printInvestigationForm } from '../views/components/print';
+import { printCostEstimate, printInvestigationForm, type EstimateLine } from '../views/components/print';
 import { StockCountPanel } from '../views/inventory/StockCountPanel';
 import { batchesOf, fifoPlan, nextBatchNo, openBatches, planTotal, stockValue, type BatchSlice, type StockBatch } from '../models/stockBatches';
 import { SENIOR_DISCOUNT_PERCENT, SENIOR_DISCOUNT_RATE } from '../views/components/TermsAndConditions';
@@ -1322,8 +1322,18 @@ function BillToCustomerSelect({
 }
 
 /* --------------------------------------------- Itemized charges (#2 / #16) */
+/** The two parts of a Maynilad cost estimate: I. Installation and II. Tapping. */
+type ChargeSection = 'installation' | 'tapping';
+const CHARGE_SECTIONS: { id: ChargeSection; roman: string; label: string }[] = [
+  { id: 'installation', roman: 'I', label: 'Installation' },
+  { id: 'tapping', roman: 'II', label: 'Tapping' },
+];
+const sectionOf = (line: { section?: unknown }): ChargeSection => (line.section === 'tapping' ? 'tapping' : 'installation');
+
 interface ChargeLine {
   kind: 'material' | 'nonstock' | 'labor' | 'fee' | 'discount' | 'application_fee' | 'guarantee_fee';
+  /** Part of the estimate the line belongs to (default: installation). */
+  section?: ChargeSection;
   description: string;
   material_sku: string;
   quantity: number;
@@ -1333,16 +1343,17 @@ interface ChargeLine {
 }
 const CHARGE_KIND_LABEL: Record<ChargeLine['kind'], string> = {
   material: 'Material', nonstock: 'Non-stock', labor: 'Labor', fee: 'Other fee', discount: 'Discount',
-  application_fee: 'Application Fee', guarantee_fee: 'Guarantee Fee',
+  application_fee: 'Application Fee', guarantee_fee: 'Guarantee Deposit',
 };
-/** Lines with a quantity and a unit price: inventory materials and non-stock items. */
-const hasQty = (kind: ChargeLine['kind']) => kind === 'material' || kind === 'nonstock';
+/** Lines priced as quantity × unit cost: inventory materials, non-stock items and labor. */
+const hasQty = (kind: ChargeLine['kind']) => kind === 'material' || kind === 'nonstock' || kind === 'labor';
 /** Discounts are stored as negative amounts; show them as "− ₱ x". */
 const signedMoney = (v: unknown): string => (Number(v) < 0 ? `− ${money(-Number(v))}` : money(v));
 const noChargeLabel = 'No charge — covered by Maynilad';
 const chargeLines = (row: EntityRow): ChargeLine[] => (Array.isArray(row.charges) ? (row.charges as ChargeLine[]) : []);
-/** A line priced per unit: an inventory item (has a code) or a non-stock item. Summary lines are not. */
-const showsQty = (line: ChargeLine) => line.kind === 'nonstock' || (line.kind === 'material' && Boolean(line.material_sku));
+/** A line with a quantity to show: an inventory item (has a code), a non-stock item, or labor with a UM. */
+const showsQty = (line: ChargeLine) =>
+  line.kind === 'nonstock' || (line.kind === 'material' && Boolean(line.material_sku)) || (line.kind === 'labor' && Boolean(line.unit));
 
 /* ----------------------------------------- Cost Breakdown (Commercial, #3.1) */
 /** Concern of a New Water Connection: its bill must carry the Application Fee. */
@@ -1351,30 +1362,53 @@ const isNewConnection = (row?: EntityRow) => String(row?.type ?? '') === NEW_CON
 interface CommercialFees { application: string; guarantee: string }
 const noFees = (): CommercialFees => ({ application: '', guarantee: '' });
 const round2 = (n: number) => Math.round(n * 100) / 100;
+/** VAT on every cost line of the Cost Breakdown — not on the Application Fee or Guarantee Deposit. */
+const VAT_RATE = 0.12;
+const COST_PARTS: { section: ChargeSection; kinds: ChargeLine['kind'][]; kind: ChargeLine['kind']; label: string }[] = [
+  { section: 'installation', kinds: ['material', 'nonstock'], kind: 'material', label: 'I. A. Installation Material Cost' },
+  { section: 'installation', kinds: ['labor'], kind: 'labor', label: 'I. B. Installation Labor Cost' },
+  { section: 'tapping', kinds: ['material', 'nonstock'], kind: 'material', label: 'II. A. Tapping Material Cost' },
+  { section: 'tapping', kinds: ['labor'], kind: 'labor', label: 'II. B. Tapping Labor Cost' },
+];
+const FEE_KINDS: ChargeLine['kind'][] = ['application_fee', 'guarantee_fee'];
 
 /**
- * What the customer is sent, mirroring the backend: the Technical Team's
- * materials (non-stock included) and labor summed into one line each, other
- * fees as priced, then the Application and Guarantee Fees from Commercial.
+ * What the customer is sent, mirroring the backend (Maynilad estimate format):
+ * materials (non-stock included) and labor summed per section with 12% VAT,
+ * other fees likewise, then the Application Fee and Guarantee Deposit. A price
+ * typed by hand (no itemized estimate) is billed as typed, without VAT.
  */
-function costBreakdownLines(technical: ChargeLine[], fees: CommercialFees): ChargeLine[] {
-  const line = (kind: ChargeLine['kind'], description: string, amount: number): ChargeLine =>
-    ({ kind, description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
-  const sum = (kinds: ChargeLine['kind'][]) =>
-    round2(technical.filter((l) => kinds.includes(l.kind)).reduce((total, l) => total + Number(l.amount ?? 0), 0));
+function costBreakdownLines(technical: ChargeLine[], fees: CommercialFees, vat = true): ChargeLine[] {
+  const tag = vat ? ' (w/ 12% VAT)' : '';
+  const withVat = (amount: number) => round2(vat ? amount * (1 + VAT_RATE) : amount);
+  const line = (kind: ChargeLine['kind'], description: string, amount: number, section?: ChargeSection): ChargeLine =>
+    ({ kind, section, description, material_sku: '', quantity: 1, unit: '', unit_price: amount, amount });
   const lines: ChargeLine[] = [];
-  const materials = sum(['material', 'nonstock']);
-  if (materials > 0) lines.push(line('material', 'Materials', materials));
-  const labor = sum(['labor']);
-  if (labor > 0) lines.push(line('labor', 'Labor', labor));
-  for (const l of technical) if (l.kind === 'fee') lines.push(line('fee', l.description, round2(Number(l.amount ?? 0))));
+  for (const part of COST_PARTS) {
+    const subtotal = round2(technical
+      .filter((l) => sectionOf(l) === part.section && part.kinds.includes(l.kind))
+      .reduce((total, l) => total + Number(l.amount ?? 0), 0));
+    if (subtotal > 0) lines.push(line(part.kind, `${part.label}${tag}`, withVat(subtotal), part.section));
+  }
+  for (const l of technical) {
+    if (l.kind === 'fee') lines.push(line('fee', `${l.description}${tag}`, withVat(Number(l.amount ?? 0)), sectionOf(l)));
+  }
   const application = round2(Number(fees.application) || 0);
   const guarantee = round2(Number(fees.guarantee) || 0);
   if (application > 0) lines.push(line('application_fee', 'Application Fee', application));
-  if (guarantee > 0) lines.push(line('guarantee_fee', 'Guarantee Fee', guarantee));
+  if (guarantee > 0) lines.push(line('guarantee_fee', 'Guarantee Deposit', guarantee));
   return lines;
 }
 const linesTotal = (lines: ChargeLine[]) => round2(lines.reduce((total, l) => total + Number(l.amount ?? 0), 0));
+/** A bill's lines are a Cost Breakdown (summary lines), not an itemized list. */
+const isCostBreakdown = (lines: ChargeLine[]) =>
+  lines.length > 0 && lines.every((l) => !l.material_sku && l.kind !== 'nonstock' && !(l.kind === 'labor' && l.unit));
+/** The Application Fee and Guarantee Deposit on a bill, if any. */
+const feesOfBill = (bill?: EntityRow): CommercialFees | null => {
+  if (!bill) return null;
+  const amountOf = (kind: ChargeLine['kind']) => chargeLines(bill).filter((l) => l.kind === kind).reduce((sum, l) => sum + Number(l.amount ?? 0), 0);
+  return { application: String(amountOf('application_fee') || ''), guarantee: String(amountOf('guarantee_fee') || '') };
+};
 
 /** " CAN 12345678 generated …" when settling an Application Fee bill registered the customer. */
 const canGeneratedNote = (bill: EntityRow): string =>
@@ -1386,10 +1420,90 @@ const canGeneratedNote = (bill: EntityRow): string =>
 const billOfIncident = (payments: EntityRow[], incident: EntityRow): EntityRow | undefined =>
   payments.find((p) => !p.archived && String(p.incident_ref ?? '') === String(incident.ref_code ?? ''));
 
+/** Customer-facing Cost Breakdown: cost lines, Total Cost, fees, Grand Total. */
+function CostBreakdownTable({ lines, total }: { lines: ChargeLine[]; total: unknown }) {
+  const cost = lines.filter((l) => !FEE_KINDS.includes(l.kind) && l.kind !== 'discount');
+  const fees = lines.filter((l) => FEE_KINDS.includes(l.kind));
+  const discounts = lines.filter((l) => l.kind === 'discount');
+  return (
+    <div className="mrf-items-table-wrap">
+      <table className="mrf-items-table cost-breakdown-table">
+        <thead>
+          <tr>
+            <th>Cost Breakdown</th>
+            <th className="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {cost.map((l, i) => (
+            <tr key={`c-${i}`}><td>{l.description}</td><td className="num">{money(l.amount)}</td></tr>
+          ))}
+          {(fees.length > 0 || discounts.length > 0) && cost.length > 0 && (
+            <tr className="cost-breakdown-subtotal"><td>Total Cost</td><td className="num">{money(linesTotal(cost))}</td></tr>
+          )}
+          {[...fees, ...discounts].map((l, i) => (
+            <tr key={`f-${i}`}><td>{l.description}</td><td className="num">{signedMoney(l.amount)}</td></tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th>Grand Total</th>
+            <th className="num">{money(total)}</th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+/** Print the Maynilad-format Cost Estimate sheet of a complaint (staff only). */
+function printCostEstimateOf(incident: EntityRow, materials: EntityRow[], fees: CommercialFees | null, preparedBy: string) {
+  const technical = chargeLines(incident);
+  // A material priced over several FIFO batches is one line on the sheet.
+  const merged: EstimateLine[] = [];
+  for (const l of technical) {
+    const section = sectionOf(l);
+    const same = l.kind === 'material' && l.material_sku
+      ? merged.find((m) => m.kind === 'material' && m.code === l.material_sku && m.section === section)
+      : undefined;
+    if (same) {
+      same.quantity += Number(l.quantity ?? 0);
+      same.amount = round2(same.amount + Number(l.amount ?? 0));
+      same.unitCost = round2(same.amount / same.quantity);
+      continue;
+    }
+    const material = l.material_sku ? materials.find((m) => String(m.sku) === l.material_sku) : undefined;
+    merged.push({
+      kind: l.kind === 'nonstock' ? 'material' : l.kind === 'labor' ? 'labor' : 'fee',
+      section,
+      code: l.material_sku,
+      description: String(material?.name ?? l.description),
+      quantity: Number(l.quantity ?? 1),
+      unit: String(l.unit ?? ''),
+      unitCost: Number(l.unit_price ?? l.amount ?? 0),
+      amount: Number(l.amount ?? 0),
+    });
+  }
+  const breakdown = costBreakdownLines(technical, fees ?? noFees());
+  const cost = breakdown.filter((l) => !FEE_KINDS.includes(l.kind));
+  printCostEstimate({
+    refCode: String(incident.ref_code ?? ''),
+    date: new Date().toLocaleDateString('en-PH', { dateStyle: 'medium' }),
+    customerName: String(incident.bill_to_customer_name ?? incident.reported_by ?? ''),
+    address: String(incident.location ?? ''),
+    nature: isNewConnection(incident) ? 'NWSC (New Water Service Connection)' : incidentTypeLabel(incident.type),
+    lines: merged,
+    breakdown: cost.map((l) => ({ label: l.description, amount: l.amount })),
+    totalCost: linesTotal(cost),
+    applicationFee: fees ? Number(fees.application) || 0 : null,
+    guaranteeDeposit: fees ? Number(fees.guarantee) || 0 : null,
+  }, preparedBy);
+}
+
 /**
  * Commercial's Cost Breakdown step inside the billing form: the Technical
- * Team's estimate for reference (internal), the Application and Guarantee
- * Fees only Commercial can set, and a preview of exactly what the customer gets.
+ * Team's estimate for reference (internal), the Application Fee and Guarantee
+ * Deposit only Commercial can set, and a preview of exactly what the customer gets.
  */
 function CostBreakdownFields({
   incident,
@@ -1405,13 +1519,16 @@ function CostBreakdownFields({
   fees: CommercialFees;
   onFees: (fees: CommercialFees) => void;
 }) {
+  const { user } = useAuth();
+  const { stats } = useStats();
   const technical = chargeLines(incident);
-  const base: ChargeLine[] = technical.length
+  const itemized = technical.length > 0;
+  const base: ChargeLine[] = itemized
     ? technical
     : serviceAmount > 0
       ? [{ kind: 'fee', description: serviceDescription.trim() || 'Service charge', material_sku: '', quantity: 1, unit: '', unit_price: serviceAmount, amount: serviceAmount }]
       : [];
-  const lines = costBreakdownLines(base, fees);
+  const lines = costBreakdownLines(base, fees, itemized);
   const feeInput = (key: keyof CommercialFees, label: string, required: boolean) => (
     <div className="form-group">
       <label>{label}{!required && <span className="address-optional"> (optional)</span>}</label>
@@ -1429,15 +1546,15 @@ function CostBreakdownFields({
   );
   return (
     <div className="cost-breakdown-fields">
-      {technical.length > 0 && (
+      {itemized && (
         <details className="technical-estimate">
-          <summary>Technical Team estimate <small>(internal, not sent to the customer) · {money(incident.estimated_cost)}</small></summary>
+          <summary>Technical Team estimate <small>(internal, not sent to the customer) · {money(incident.estimated_cost)} before VAT</small></summary>
           <ChargesTable lines={technical} total={incident.estimated_cost} />
         </details>
       )}
       <div className="form-grid">
         {feeInput('application', 'Application Fee', isNewConnection(incident))}
-        {feeInput('guarantee', 'Guarantee Fee', false)}
+        {feeInput('guarantee', 'Guarantee Deposit', false)}
       </div>
       {isNewConnection(incident) && (
         <small className="cost-breakdown-note">
@@ -1445,17 +1562,31 @@ function CostBreakdownFields({
         </small>
       )}
       <div className="form-group">
-        <label>Cost Breakdown <span className="address-optional">(what the customer receives)</span></label>
+        <label>Cost Breakdown <span className="address-optional">(what the customer receives{itemized ? ', 12% VAT on each cost' : ''})</span></label>
         {lines.length > 0
-          ? <ChargesTable lines={lines} total={linesTotal(lines)} />
+          ? <CostBreakdownTable lines={lines} total={linesTotal(lines)} />
           : <small style={{ color: 'var(--muted)' }}>Nothing to bill yet.</small>}
+        {itemized && (
+          <button
+            type="button"
+            className="link-button"
+            style={{ marginTop: 8, justifySelf: 'start' }}
+            onClick={() => printCostEstimateOf(incident, stats.materials, fees, user?.fullName ?? '')}
+          >
+            Print Cost Estimate
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-/** Read-only breakdown — complaint details, the bill, and its printed statement. */
+/** Read-only itemized estimate (Technical Team, internal), grouped by section. */
 function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown }) {
+  const sectioned = lines.some((l) => sectionOf(l) === 'tapping');
+  const groups = sectioned
+    ? CHARGE_SECTIONS.map((sec) => ({ sec, lines: lines.filter((l) => sectionOf(l) === sec.id) })).filter((g) => g.lines.length)
+    : [{ sec: null, lines }];
   return (
     <div className="mrf-items-table-wrap">
       <table className="mrf-items-table charges-table">
@@ -1464,19 +1595,29 @@ function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown })
             <th>Type</th>
             <th>Description</th>
             <th className="num">Qty</th>
-            <th className="num">Unit Price</th>
+            <th className="num">Unit Cost</th>
             <th className="num">Amount</th>
           </tr>
         </thead>
         <tbody>
-          {lines.map((line, i) => (
-            <tr key={`${line.kind}-${i}`}>
-              <td>{CHARGE_KIND_LABEL[line.kind] ?? line.kind}</td>
-              <td>{line.description}{line.material_sku && <small>{line.material_sku}</small>}</td>
-              <td className="num">{showsQty(line) ? `${line.quantity} ${line.unit ?? ''}`.trim() : '—'}</td>
-              <td className="num">{showsQty(line) ? money(line.unit_price) : '—'}</td>
-              <td className="num">{signedMoney(line.amount)}</td>
-            </tr>
+          {groups.map((g) => (
+            <Fragment key={g.sec?.id ?? 'all'}>
+              {g.sec && (
+                <tr className="charges-section-row">
+                  <td colSpan={4}>{g.sec.roman}. {g.sec.label}</td>
+                  <td className="num">{money(linesTotal(g.lines))}</td>
+                </tr>
+              )}
+              {g.lines.map((line, i) => (
+                <tr key={`${line.kind}-${i}`}>
+                  <td>{CHARGE_KIND_LABEL[line.kind] ?? line.kind}</td>
+                  <td>{line.description}{line.material_sku && <small>{line.material_sku}</small>}</td>
+                  <td className="num">{showsQty(line) ? `${line.quantity} ${line.unit ?? ''}`.trim() : '—'}</td>
+                  <td className="num">{showsQty(line) ? money(line.unit_price) : '—'}</td>
+                  <td className="num">{signedMoney(line.amount)}</td>
+                </tr>
+              ))}
+            </Fragment>
           ))}
         </tbody>
         <tfoot>
@@ -1493,28 +1634,30 @@ function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown })
 interface ChargeDraft {
   key: string;
   kind: ChargeLine['kind'];
+  section: ChargeSection;
   sku: string;
   quantity: string;
   description: string;
   amount: string;
-  /** Non-stock items: the unit and the price per unit, entered by the Technical Team. */
+  /** Non-stock items and labor: the UM and the cost per unit, entered by the Technical Team. */
   unit: string;
   unitPrice: string;
 }
-const newChargeDraft = (kind: ChargeLine['kind']): ChargeDraft => ({
+const newChargeDraft = (kind: ChargeLine['kind'], section: ChargeSection = 'installation'): ChargeDraft => ({
   key: Math.random().toString(36).slice(2),
   kind,
+  section,
   sku: '',
   quantity: '1',
-  description: kind === 'labor' ? 'Labor' : '',
+  description: '',
   amount: '',
   unit: '',
   unitPrice: '',
 });
 /** A number with at most 2 decimals, or '' while typing. */
 const isDecimalInput = (v: string) => /^\d*(\.\d{0,2})?$/.test(v);
-/** Non-stock line total: quantity × the price per unit, to the centavo. */
-const nonstockAmount = (d: ChargeDraft) =>
+/** A line priced by hand: quantity × the cost per unit, to the centavo. */
+const perUnitAmount = (d: ChargeDraft) =>
   Math.round((Number(d.quantity) || 0) * (Number(d.unitPrice) || 0) * 100) / 100;
 /** "₱100.00 × 10 (Batch #1) + ₱120.00 × 2 (Batch #2)" — where a FIFO-priced quantity comes from. */
 function fifoHint(plan: BatchSlice[], unit: string, fallbackPrice: unknown): string {
@@ -1535,19 +1678,23 @@ const chargeDraftsFrom = (row: EntityRow): ChargeDraft[] => {
   // batch price — edit it as one line with its full quantity again.
   const drafts: ChargeDraft[] = [];
   for (const line of lines) {
-    const same = line.kind === 'material' ? drafts.find((d) => d.kind === 'material' && d.sku === line.material_sku) : undefined;
+    const section = sectionOf(line);
+    const same = line.kind === 'material'
+      ? drafts.find((d) => d.kind === 'material' && d.sku === line.material_sku && d.section === section)
+      : undefined;
     if (same) {
       same.quantity = String(Number(same.quantity) + Number(line.quantity));
       continue;
     }
+    const perUnit = line.kind === 'nonstock' || line.kind === 'labor';
     drafts.push({
-      ...newChargeDraft(line.kind),
+      ...newChargeDraft(line.kind, section),
       sku: line.material_sku,
       quantity: String(line.quantity),
       description: line.description,
       amount: hasQty(line.kind) ? '' : String(line.amount),
-      unit: line.kind === 'nonstock' ? String(line.unit ?? '') : '',
-      unitPrice: line.kind === 'nonstock' ? String(line.unit_price) : '',
+      unit: perUnit ? String(line.unit ?? '') : '',
+      unitPrice: perUnit ? String(line.unit_price) : '',
     });
   }
   return drafts;
@@ -1690,161 +1837,184 @@ function ChargesEditor({
   // Materials are priced FIFO: oldest batch first, each at its own price.
   const planOf = (d: ChargeDraft): BatchSlice[] => fifoPlan(materialOf(d.sku), Number(d.quantity) || 0);
   const lineAmount = (d: ChargeDraft) =>
-    d.kind === 'material' ? planTotal(planOf(d)) : d.kind === 'nonstock' ? nonstockAmount(d) : Number(d.amount) || 0;
-  const total = drafts.reduce((sum, d) => sum + lineAmount(d), 0);
+    d.kind === 'material' ? planTotal(planOf(d)) : d.kind === 'nonstock' || d.kind === 'labor' ? perUnitAmount(d) : Number(d.amount) || 0;
+  const sumOf = (list: ChargeDraft[]) => round2(list.reduce((sum, d) => sum + lineAmount(d), 0));
+  const total = sumOf(drafts);
   const update = (key: string, patch: Partial<ChargeDraft>) =>
     onDrafts(drafts.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+
+  const renderLine = (d: ChargeDraft) => {
+    const mat = d.kind === 'material' ? materialOf(d.sku) ?? unpricedOf(d.sku) : undefined;
+    const perUnit = d.kind === 'nonstock' || d.kind === 'labor';
+    return (
+      <div className="charge-line" key={d.key}>
+        <div className="charge-item">
+          <span className={`charge-pill is-${d.kind}`}>{CHARGE_KIND_LABEL[d.kind]}</span>
+          {d.kind === 'material' ? (
+            <InventoryPicker
+              materials={unpricedOf(d.sku) ? [unpricedOf(d.sku)!, ...priced] : priced}
+              sku={d.sku}
+              onChange={(next) => update(d.key, { sku: next })}
+              describe={(m) => Number(m.unit_price ?? 0) > 0
+                ? `${money(m.unit_price)} / ${String(m.unit ?? 'unit')}`
+                : 'no unit price'}
+            />
+          ) : perUnit ? (
+            <div className="charge-nonstock-desc">
+              <input
+                value={d.description}
+                aria-label={d.kind === 'labor' ? 'Work description' : 'Non-stock item'}
+                placeholder={d.kind === 'labor' ? 'e.g. MSA 1A1 Installation' : 'e.g. Cement, gravel, sand'}
+                onChange={(e) => update(d.key, { description: e.target.value })}
+              />
+              <input
+                value={d.unit}
+                aria-label="UM (unit of measure)"
+                placeholder={d.kind === 'labor' ? 'UM (EA, LM)' : 'UM (PC/S)'}
+                maxLength={20}
+                onChange={(e) => update(d.key, { unit: e.target.value })}
+              />
+            </div>
+          ) : (
+            <input
+              value={d.description}
+              aria-label="Description"
+              placeholder="e.g. Excavation permit"
+              onChange={(e) => update(d.key, { description: e.target.value })}
+            />
+          )}
+          {d.kind === 'nonstock' && (
+            <small className="charge-hint">Not in Inventory: enter the quantity and the cost per {d.unit.trim() || 'unit'}.</small>
+          )}
+          {mat && (
+            <small className={materialOf(d.sku) ? 'charge-hint' : 'charge-hint is-warn'}>
+              {materialOf(d.sku)
+                ? fifoHint(planOf(d), String(mat.unit ?? 'unit'), mat.unit_price)
+                : 'No unit price in Inventory — this line counts as ₱0.00'}
+              {' '}
+              <button type="button" className="charge-batches-link" onClick={() => setBatchTarget(mat)}>
+                View batches
+              </button>
+            </small>
+          )}
+        </div>
+        {d.kind === 'material' ? (
+          <div className="charge-qty-field">
+            <input
+              type="number"
+              min={1}
+              step={1}
+              aria-label="Quantity"
+              value={d.quantity}
+              onChange={(e) => update(d.key, { quantity: e.target.value })}
+            />
+            <span>{mat ? String(mat.unit ?? 'units') : 'qty'}</span>
+          </div>
+        ) : perUnit ? (
+          <div className="charge-nonstock-fields">
+            <div className="charge-qty-field">
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Quantity"
+                value={d.quantity}
+                onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { quantity: e.target.value }); }}
+              />
+              <span>{d.unit.trim() || 'qty'}</span>
+            </div>
+            <div className="charge-peso-field">
+              <span>₱</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Unit cost"
+                title="Unit cost"
+                placeholder="unit cost"
+                value={d.unitPrice}
+                onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { unitPrice: e.target.value }); }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="charge-peso-field">
+            <span>₱</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label="Amount"
+              placeholder="0.00"
+              value={d.amount}
+              onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { amount: e.target.value }); }}
+            />
+          </div>
+        )}
+        <strong className="charge-amount">{money(lineAmount(d))}</strong>
+        <button
+          type="button"
+          className="charge-remove"
+          aria-label="Remove line"
+          title="Remove line"
+          onClick={() => onDrafts(drafts.filter((x) => x.key !== d.key))}
+        >
+          ✕
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="charges-editor">
       {batchTarget && <BatchesModal material={batchTarget} onClose={() => setBatchTarget(null)} />}
       <p className="detail-section-title">Price Breakdown</p>
       {prefilled && (
         <p className="required-materials-note">
-          Materials are from the Zone Specialist. Just add labor and fees.
+          Materials are from the Zone Specialist (under Installation). Add labor, and anything for Tapping.
         </p>
       )}
       <div className="charges-card">
-        {drafts.length > 0 && (
-          <div className="charge-line charge-line-head" aria-hidden="true">
-            <span>Item</span>
-            <span>Qty / Amount</span>
-            <span className="num">Subtotal</span>
-            <span />
-          </div>
-        )}
-        {drafts.length === 0 && (
-          <p className="charges-empty">No lines yet. Add a material, non-stock item, labor or other fee below.</p>
-        )}
-        {drafts.map((d) => {
-          const mat = d.kind === 'material' ? materialOf(d.sku) ?? unpricedOf(d.sku) : undefined;
+        {CHARGE_SECTIONS.map((sec) => {
+          const lines = drafts.filter((d) => d.section === sec.id);
+          const materials = lines.filter((d) => d.kind === 'material' || d.kind === 'nonstock');
+          const labor = lines.filter((d) => d.kind === 'labor');
+          const add = (kind: ChargeLine['kind']) => onDrafts([...drafts, newChargeDraft(kind, sec.id)]);
           return (
-            <div className="charge-line" key={d.key}>
-              <div className="charge-item">
-                <span className={`charge-pill is-${d.kind}`}>{CHARGE_KIND_LABEL[d.kind]}</span>
-                {d.kind === 'material' ? (
-                  <InventoryPicker
-                    materials={unpricedOf(d.sku) ? [unpricedOf(d.sku)!, ...priced] : priced}
-                    sku={d.sku}
-                    onChange={(next) => update(d.key, { sku: next })}
-                    describe={(m) => Number(m.unit_price ?? 0) > 0
-                      ? `${money(m.unit_price)} / ${String(m.unit ?? 'unit')}`
-                      : 'no unit price'}
-                  />
-                ) : d.kind === 'nonstock' ? (
-                  <div className="charge-nonstock-desc">
-                    <input
-                      value={d.description}
-                      aria-label="Non-stock item"
-                      placeholder="e.g. Cement, gravel, sand"
-                      onChange={(e) => update(d.key, { description: e.target.value })}
-                    />
-                    <input
-                      value={d.unit}
-                      aria-label="Unit"
-                      placeholder="Unit (bag)"
-                      maxLength={20}
-                      onChange={(e) => update(d.key, { unit: e.target.value })}
-                    />
-                  </div>
-                ) : (
-                  <input
-                    value={d.description}
-                    aria-label="Description"
-                    placeholder={d.kind === 'labor' ? 'e.g. 2 plumbers, half day' : 'e.g. Excavation permit'}
-                    onChange={(e) => update(d.key, { description: e.target.value })}
-                  />
-                )}
-                {d.kind === 'nonstock' && (
-                  <small className="charge-hint">Not in Inventory: enter the quantity and the price per {d.unit.trim() || 'unit'}.</small>
-                )}
-                {mat && (
-                  <small className={materialOf(d.sku) ? 'charge-hint' : 'charge-hint is-warn'}>
-                    {materialOf(d.sku)
-                      ? fifoHint(planOf(d), String(mat.unit ?? 'unit'), mat.unit_price)
-                      : 'No unit price in Inventory — this line counts as ₱0.00'}
-                    {' '}
-                    <button type="button" className="charge-batches-link" onClick={() => setBatchTarget(mat)}>
-                      View batches
-                    </button>
-                  </small>
-                )}
+            <section className="charge-section" key={sec.id}>
+              <div className="charge-section-head">
+                <strong>{sec.roman}. {sec.label}</strong>
+                <span>
+                  Materials {money(sumOf(materials))} · Labor {money(sumOf(labor))}
+                </span>
               </div>
-              {d.kind === 'material' ? (
-                <div className="charge-qty-field">
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    aria-label="Quantity"
-                    value={d.quantity}
-                    onChange={(e) => update(d.key, { quantity: e.target.value })}
-                  />
-                  <span>{mat ? String(mat.unit ?? 'units') : 'qty'}</span>
-                </div>
-              ) : d.kind === 'nonstock' ? (
-                <div className="charge-nonstock-fields">
-                  <div className="charge-qty-field">
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-label="Quantity"
-                      value={d.quantity}
-                      onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { quantity: e.target.value }); }}
-                    />
-                    <span>{d.unit.trim() || 'qty'}</span>
+              {lines.length > 0 ? (
+                <>
+                  <div className="charge-line charge-line-head" aria-hidden="true">
+                    <span>Item</span>
+                    <span>Qty / Unit Cost</span>
+                    <span className="num">Subtotal</span>
+                    <span />
                   </div>
-                  <div className="charge-peso-field">
-                    <span>₱</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-label="Price per unit"
-                      title="Price per unit"
-                      placeholder="per unit"
-                      value={d.unitPrice}
-                      onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { unitPrice: e.target.value }); }}
-                    />
-                  </div>
-                </div>
+                  {lines.map(renderLine)}
+                </>
               ) : (
-                <div className="charge-peso-field">
-                  <span>₱</span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    aria-label="Amount"
-                    placeholder="0.00"
-                    value={d.amount}
-                    onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { amount: e.target.value }); }}
-                  />
-                </div>
+                <p className="charges-empty">No {sec.label.toLowerCase()} lines yet.</p>
               )}
-              <strong className="charge-amount">{money(lineAmount(d))}</strong>
-              <button
-                type="button"
-                className="charge-remove"
-                aria-label="Remove line"
-                title="Remove line"
-                onClick={() => onDrafts(drafts.filter((x) => x.key !== d.key))}
-              >
-                ✕
-              </button>
-            </div>
+              <div className="charges-add">
+                <button type="button" className="charge-add-btn" onClick={() => add('material')}>+ Material</button>
+                <button type="button" className="charge-add-btn" onClick={() => add('nonstock')}>+ Non-stock item</button>
+                <button type="button" className="charge-add-btn" onClick={() => add('labor')}>+ Labor</button>
+                <button type="button" className="charge-add-btn" onClick={() => add('fee')}>+ Other fee</button>
+              </div>
+            </section>
           );
         })}
-        <div className="charges-add">
-          <button type="button" className="charge-add-btn" onClick={() => onDrafts([...drafts, newChargeDraft('material')])}>+ Material</button>
-          <button type="button" className="charge-add-btn" onClick={() => onDrafts([...drafts, newChargeDraft('nonstock')])}>+ Non-stock item</button>
-          <button type="button" className="charge-add-btn" onClick={() => onDrafts([...drafts, newChargeDraft('labor')])}>+ Labor</button>
-          <button type="button" className="charge-add-btn" onClick={() => onDrafts([...drafts, newChargeDraft('fee')])}>+ Other fee</button>
-        </div>
         <div className="charges-total">
-          <span>Total Price</span>
+          <span>Total Price <small>(before 12% VAT)</small></span>
           <strong>{money(total)}</strong>
         </div>
       </div>
       <small className="charges-footnote">
-        Material prices come from Inventory. Non-stock items (cement, gravel, sand…) are priced by you. This is the full price, not an estimate — the Commercial Department bills it, or marks the complaint as no charge.
+        Material prices come from Inventory. Non-stock items (cement, gravel, sand…) and labor are priced by you per unit (UM).
+        The Commercial Department adds the 12% VAT, the Application Fee and the Guarantee Deposit in the customer's Cost Breakdown.
         {priced.length === 0 && ' No inventory item has a unit price yet — set prices in the Material List first.'}
       </small>
     </div>
@@ -2147,6 +2317,7 @@ function SiteVisitPlanView({ row }: { row: EntityRow }) {
 /** Read-only detail body for a complaint/incident, incl. customer photos + remarks. */
 function IncidentDetail({ row, hideRemarks = false }: { row: EntityRow; hideRemarks?: boolean }) {
   const { stats } = useStats();
+  const { user } = useAuth();
   const hasEstimate = row.estimated_cost !== null && row.estimated_cost !== undefined && Number(row.estimated_cost) > 0;
   // The Cost Breakdown the Commercial Department sent with the bill.
   const bill = billOfIncident(stats.payments, row);
@@ -2176,12 +2347,23 @@ function IncidentDetail({ row, hideRemarks = false }: { row: EntityRow; hideRema
       {breakdown.length > 0 && (
         <>
           <p className="detail-section-title">Cost Breakdown</p>
-          <ChargesTable lines={breakdown} total={bill?.amount} />
+          {isCostBreakdown(breakdown)
+            ? <CostBreakdownTable lines={breakdown} total={bill?.amount} />
+            : <ChargesTable lines={breakdown} total={bill?.amount} />}
         </>
       )}
       {chargeLines(row).length > 0 && (
         <>
-          <p className="detail-section-title">Price Breakdown <span className="address-optional">(Technical Team, internal)</span></p>
+          <p className="detail-section-title">
+            Price Breakdown <span className="address-optional">(Technical Team, internal)</span>{' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => printCostEstimateOf(row, stats.materials, feesOfBill(bill), user?.fullName ?? '')}
+            >
+              Print Cost Estimate
+            </button>
+          </p>
           <ChargesTable lines={chargeLines(row)} total={row.estimated_cost} />
           {row.billable === false && <p className="charges-waived">{noChargeLabel} — the customer pays nothing.</p>}
         </>
@@ -2753,10 +2935,11 @@ function IncidentViewButton({
           const problem = d.kind === 'material'
             ? !d.sku ? 'Select a material for every material line.'
               : !Number.isInteger(qty) || qty <= 0 ? 'Enter a whole-number quantity for every material.' : ''
-            : d.kind === 'nonstock'
-              ? !d.description.trim() ? 'Name every non-stock item.'
-                : !(qty > 0) ? `Enter a quantity for "${d.description.trim()}".`
-                  : !(Number(d.unitPrice) > 0) ? `Enter the price per unit of "${d.description.trim()}".` : ''
+            : d.kind === 'nonstock' || d.kind === 'labor'
+              ? !d.description.trim() ? (d.kind === 'labor' ? 'Enter the work description of every labor line.' : 'Name every non-stock item.')
+                : d.kind === 'labor' && !d.unit.trim() ? `Enter the UM (e.g. EA, LM) of "${d.description.trim()}".`
+                  : !(qty > 0) ? `Enter a quantity for "${d.description.trim()}".`
+                    : !(Number(d.unitPrice) > 0) ? `Enter the unit cost of "${d.description.trim()}".` : ''
             : !d.description.trim() ? 'Describe every labor / fee line.'
               : !(Number(d.amount) > 0) ? `Enter an amount for "${d.description.trim()}".` : '';
           if (problem) {
@@ -2766,10 +2949,10 @@ function IncidentViewButton({
           }
         }
         patch.charges = chargeDrafts.map((d) => d.kind === 'material'
-          ? { kind: 'material', material_sku: d.sku, quantity: Number(d.quantity) }
-          : d.kind === 'nonstock'
-            ? { kind: 'nonstock', description: d.description.trim(), quantity: Number(d.quantity), unit: d.unit.trim(), unit_price: Number(d.unitPrice) }
-          : { kind: d.kind, description: d.description.trim(), amount: Number(d.amount) });
+          ? { kind: 'material', section: d.section, material_sku: d.sku, quantity: Number(d.quantity) }
+          : d.kind === 'nonstock' || d.kind === 'labor'
+            ? { kind: d.kind, section: d.section, description: d.description.trim(), quantity: Number(d.quantity), unit: d.unit.trim(), unit_price: Number(d.unitPrice) }
+          : { kind: d.kind, section: d.section, description: d.description.trim(), amount: Number(d.amount) });
         patch.status = 'for_estimation';
       }
 
@@ -4813,7 +4996,7 @@ export function MaterialsModule({ filter, readOnly = false, title }: ModuleProps
     .sort((a, b) => Number(a.quantity ?? 0) - Number(b.quantity ?? 0));
 
   const columns: ModuleColumn[] = [
-    { header: 'SKU', cell: (r) => ({ text: String(r.sku), strong: true }) },
+    { header: 'Mat Code', cell: (r) => ({ text: String(r.sku), strong: true }) },
     { header: 'Material', cell: (r) => {
       const mc = materialColor(r.color);
       return mc
@@ -4850,7 +5033,20 @@ export function MaterialsModule({ filter, readOnly = false, title }: ModuleProps
   ];
 
   const fields: ModuleField[] = [
-    { name: 'name', label: 'Material Name', placeholder: 'e.g. PVC Pipe 50mm' },
+    {
+      name: 'sku',
+      label: 'Mat Code',
+      placeholder: 'e.g. 351',
+      required: true,
+      createOnly: true,
+      hint: 'From the Maynilad Stock Material Catalogue. Numbers only; it cannot be changed later.',
+    },
+    {
+      name: 'name',
+      label: 'Material Description',
+      placeholder: 'e.g. BEND:PIPE;2IN,45 DEG,MI,FTE',
+      hint: 'As written in the Stock Material Catalogue.',
+    },
     {
       name: 'category',
       label: 'Category',
@@ -4947,7 +5143,7 @@ export function MaterialsModule({ filter, readOnly = false, title }: ModuleProps
       canWrite={canWrite}
       filter={filter}
       metrics={(rows) => [
-        metric('m1', 'Total SKUs', String(rows.length), 'box', 'customers'),
+        metric('m1', 'Total Items', String(rows.length), 'box', 'customers'),
         metric('m2', 'Critical / Safety', count(rows, (r) => r.status !== 'defective' && ['critical', 'safety'].includes(stockLevel(r).id)), 'package-x', 'profit'),
         metric('m3', 'Reorder', count(rows, (r) => r.status !== 'defective' && stockLevel(r).id === 'reorder'), 'alert-triangle', 'revenue'),
         metric('m4', 'Inventory Value', money(rows.reduce((s, r) => s + stockValue(r), 0)), 'wallet', 'invoices'),
@@ -4999,6 +5195,12 @@ export function MaterialsModule({ filter, readOnly = false, title }: ModuleProps
           supplier={String(qrTarget.supplier ?? '')}
           category={String(qrTarget.category ?? '')}
           unit={String(qrTarget.unit ?? '')}
+          batches={batchesOf(qrTarget).map((b) => ({
+            batch_no: Number(b.batch_no),
+            quantity_received: Number(b.quantity_received ?? 0),
+            received_at: String(b.received_at ?? ''),
+            po_number: b.po_number ? String(b.po_number) : null,
+          }))}
           onClose={() => setQrTarget(null)}
         />
       )}
@@ -7038,7 +7240,7 @@ export function BillingDetails({ row, customer = false }: { row: EntityRow; cust
         {Boolean(row.recorded_by) && <DetailRow label="Recorded By">{String(row.recorded_by)}</DetailRow>}
         {Boolean(row.verification_notes) && <DetailRow label="Verification Notes">{String(row.verification_notes)}</DetailRow>}
       </dl>
-      {chargeLines(row).length > 0 && <><p className="detail-section-title">Statement of Account</p><ChargesTable lines={chargeLines(row)} total={row.amount} /></>}
+      {chargeLines(row).length > 0 && <><p className="detail-section-title">Statement of Account</p>{isCostBreakdown(chargeLines(row)) ? <CostBreakdownTable lines={chargeLines(row)} total={row.amount} /> : <ChargesTable lines={chargeLines(row)} total={row.amount} />}</>}
       {!cash && Array.isArray(row.payment_qr) && row.payment_qr.length > 0 && <><p className="detail-section-title">Scan to Pay</p><ImageGallery images={row.payment_qr} /></>}
       {Array.isArray(row.payment_proof) && row.payment_proof.length > 0 && <><p className="detail-section-title">Payment Proof</p><ImageGallery images={row.payment_proof} /></>}
     </>

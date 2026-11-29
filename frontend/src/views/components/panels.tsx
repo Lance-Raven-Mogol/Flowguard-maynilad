@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { Icon } from './Icon';
 import { useToast } from '../../controllers/ToastContext';
+import { printPieceLabels } from './print';
 
 export function PanelHead({ title, action }: { title: string; action?: ReactNode }) {
   return (
@@ -196,8 +197,16 @@ export interface QRLabelProps {
   supplier: string;
   category: string;
   unit: string;
+  /** Stock batches of the item, for per-piece serial labels. */
+  batches?: { batch_no: number; quantity_received: number; received_at?: string; po_number?: string | null }[];
   onClose: () => void;
 }
+
+/** Serial number of one piece (#4.5): Mat Code, batch and piece, e.g. 351-B2-0007. */
+export const pieceSerial = (sku: string, batchNo: number, pieceNo: number): string =>
+  `${sku}-B${batchNo}-${String(pieceNo).padStart(4, '0')}`;
+/** Most labels printed at once, so the print window stays responsive. */
+const MAX_PIECE_LABELS = 300;
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -220,12 +229,52 @@ function qrAppOrigin(): { appOrigin: string; localOnly: boolean } {
  * The QR encodes the public URL: <origin>/material/<SKU>
  * Scanning with any phone camera opens FlowGuard's public material page — no login required.
  */
-export function QRLabelModal({ sku, name, supplier, category, unit, onClose }: QRLabelProps) {
+export function QRLabelModal({ sku, name, supplier, category, unit, batches = [], onClose }: QRLabelProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { notify } = useToast();
+  // Per-piece serial labels: one QR per piece of a batch.
+  const pieceBatches = batches.filter((b) => Number(b.quantity_received) > 0);
+  const [batchNo, setBatchNo] = useState(String(pieceBatches[pieceBatches.length - 1]?.batch_no ?? ''));
+  const batch = pieceBatches.find((b) => String(b.batch_no) === batchNo);
+  const [from, setFrom] = useState('1');
+  const [to, setTo] = useState(String(batch?.quantity_received ?? ''));
+  const [printing, setPrinting] = useState(false);
 
   // Encode the public /material/:sku URL so scanning opens the material detail page directly.
   const { appOrigin, localOnly } = qrAppOrigin();
   const qrText = `${appOrigin}/material/${encodeURIComponent(sku)}`;
+
+  const pickBatch = (value: string) => {
+    setBatchNo(value);
+    setFrom('1');
+    setTo(String(pieceBatches.find((b) => String(b.batch_no) === value)?.quantity_received ?? ''));
+  };
+  const printPieces = async () => {
+    if (!batch) return notify('Choose a batch.', 'error');
+    const first = Number(from);
+    const last = Number(to);
+    const max = Number(batch.quantity_received);
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last < first || last > max) {
+      return notify(`Enter a piece range from 1 to ${max}.`, 'error');
+    }
+    if (last - first + 1 > MAX_PIECE_LABELS) {
+      return notify(`Print at most ${MAX_PIECE_LABELS} labels at a time.`, 'error');
+    }
+    setPrinting(true);
+    try {
+      const labels = [];
+      for (let piece = first; piece <= last; piece += 1) {
+        const serial = pieceSerial(sku, Number(batch.batch_no), piece);
+        const url = `${qrText}?serial=${encodeURIComponent(serial)}`;
+        labels.push({ serial, qr: await QRCode.toDataURL(url, { width: 220, margin: 2, errorCorrectionLevel: 'M' }) });
+      }
+      printPieceLabels({ sku, name, unit, batchNo: Number(batch.batch_no), of: max }, labels);
+    } catch {
+      notify('Could not create the serial labels.', 'error');
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   useEffect(() => {
     if (!canvasRef.current) return;
@@ -270,6 +319,44 @@ export function QRLabelModal({ sku, name, supplier, category, unit, onClose }: Q
               address phones use to reach FlowGuard.
             </p>
           )}
+
+          <div className="piece-labels">
+            <p className="piece-labels-title">Serial labels per piece</p>
+            {pieceBatches.length === 0 ? (
+              <small>No stock batches yet. Serial labels are made per batch once stock is received.</small>
+            ) : (
+              <>
+                <small>
+                  Each piece gets its own serial number (Mat Code – batch – piece, e.g. {pieceSerial(sku, Number(batch?.batch_no ?? 1), 1)}).
+                  Scanning it shows the batch it came in: date received, PO Number and supplier.
+                </small>
+                <div className="piece-labels-fields">
+                  <label>
+                    <span>Batch</span>
+                    <select value={batchNo} onChange={(e) => pickBatch(e.target.value)}>
+                      {pieceBatches.map((b) => (
+                        <option key={b.batch_no} value={String(b.batch_no)}>
+                          Batch #{b.batch_no} · {Number(b.quantity_received)} {unit || 'pcs'}{b.po_number ? ` · ${b.po_number}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>From piece</span>
+                    <input type="number" min={1} value={from} onChange={(e) => setFrom(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>To piece</span>
+                    <input type="number" min={1} max={batch?.quantity_received} value={to} onChange={(e) => setTo(e.target.value)} />
+                  </label>
+                </div>
+                <button type="button" className="btn-secondary" onClick={() => void printPieces()} disabled={printing}>
+                  <Icon name="printer" size={15} style={{ marginRight: 6 }} />
+                  {printing ? 'Preparing…' : 'Print Serial Labels'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="modal-footer">

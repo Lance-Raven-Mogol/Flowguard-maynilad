@@ -60,6 +60,27 @@ const PRINT_CSS = `
   .io-sign span { display: block; font-size: 10pt; color: #333; margin-top: 2px; }
   .io-note { font-size: 10pt; color: #444; margin: 2px 0 8px; }
   .io-desc { border: 1px solid #999; padding: 6px 8px; min-height: 40px; margin: 0 0 6px; }
+  /* Cost Estimate (Maynilad format). */
+  .ce-sub { font-weight: 700; font-size: 11pt; margin: 10px 0 4px 12px; text-decoration: underline; }
+  .ce-table { margin: 0 0 6px 12px; width: calc(100% - 12px); font-size: 10pt; }
+  .ce-table th:nth-child(2) { width: 52px; }
+  .ce-table th:nth-child(3) { width: 78px; }
+  .ce-table th:nth-child(4), .ce-table th:nth-child(5) { width: 100px; }
+  .ce-table tfoot th { font-size: 10pt; background: #fff; }
+  .ce-um { text-align: center; }
+  .ce-code { color: #666; font-size: 8.5pt; }
+  .ce-breakdown { width: 70%; margin: 4px 0 0 12px; font-size: 10.5pt; }
+  .ce-breakdown td { border: 0; padding: 3px 8px; }
+  .ce-breakdown .ce-total td { border-top: 2px solid #111; font-weight: 700; }
+  .ce-breakdown .ce-grand td { font-weight: 800; font-size: 12pt; border-top: 1px solid #111; }
+  .pl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .pl-label { display: flex; align-items: center; gap: 6px; border: 1px dashed #999; padding: 4px; break-inside: avoid; page-break-inside: avoid; }
+  .pl-label img { width: 92px; height: 92px; max-width: none; max-height: none; margin: 0; border: 0; }
+  .pl-label div { display: grid; gap: 1px; min-width: 0; }
+  .pl-label strong { font-size: 10pt; font-family: ui-monospace, Consolas, monospace; }
+  .pl-label span { font-size: 8pt; line-height: 1.2; }
+  .pl-label small { font-size: 7pt; color: #555; }
+  .ce-signs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 36px; }
 `;
 
 /** Open a print window with the given body HTML under a standard FlowGuard header. */
@@ -175,6 +196,135 @@ ${lines(6)}
     printedBy,
     false,
     'Encode the findings in FlowGuard, then give the signed form to the Commercial Department for checking.',
+  );
+}
+
+/** One line of the Technical Team's estimate, as printed on the Cost Estimate sheet. */
+export interface EstimateLine {
+  /** material = inventory or non-stock item; fee = other charge. */
+  kind: 'material' | 'labor' | 'fee';
+  section: 'installation' | 'tapping';
+  code: string;
+  description: string;
+  quantity: number;
+  unit: string;
+  unitCost: number;
+  amount: number;
+}
+
+export interface CostEstimateData {
+  refCode: string;
+  date: string;
+  customerName: string;
+  address: string;
+  /** Nature of Application, e.g. "NWSC (New Water Service Connection)". */
+  nature: string;
+  lines: EstimateLine[];
+  /** The cost lines of the Cost Breakdown (each with 12% VAT). */
+  breakdown: { label: string; amount: number }[];
+  totalCost: number;
+  /** null = not set yet (the Commercial Department adds them when billing). */
+  applicationFee: number | null;
+  guaranteeDeposit: number | null;
+}
+
+/**
+ * Cost Estimate in the Maynilad format: I. Installation and II. Tapping, each
+ * with its Material Cost and Labor Cost tables, then the Cost Breakdown (12%
+ * VAT on each cost), Application Fee, Guarantee Deposit and Grand Total, and
+ * the Prepared / Recommending Approval / Approved signatures.
+ */
+export function printCostEstimate(data: CostEstimateData, printedBy?: string): void {
+  const peso = (n: number) => n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const qty = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
+  const sum = (rows: EstimateLine[]) => rows.reduce((total, l) => total + l.amount, 0);
+  const table = (title: string, descHead: string, rows: EstimateLine[]) => {
+    if (!rows.length) return '';
+    const body = rows.map((l) => `<tr>
+      <td>${escapeHtml(l.description)}${l.code ? ` <small class="ce-code">${escapeHtml(l.code)}</small>` : ''}</td>
+      <td class="num">${escapeHtml(qty(l.quantity))}</td>
+      <td class="ce-um">${escapeHtml(l.unit || '—')}</td>
+      <td class="num">${peso(l.unitCost)}</td>
+      <td class="num">${peso(l.amount)}</td>
+    </tr>`).join('');
+    return `<p class="ce-sub">${escapeHtml(title)}</p>
+<table class="ce-table">
+  <thead><tr><th>${escapeHtml(descHead)}</th><th class="num">Qty</th><th>UM</th><th class="num">Unit Cost</th><th class="num">Total</th></tr></thead>
+  <tbody>${body}</tbody>
+  <tfoot><tr><th colspan="4" class="num">SUB-TOTAL</th><th class="num">${peso(sum(rows))}</th></tr></tfoot>
+</table>`;
+  };
+  const section = (roman: string, label: string, id: EstimateLine['section']) => {
+    const rows = data.lines.filter((l) => l.section === id);
+    if (!rows.length) return '';
+    return `<p class="io-section">${roman}. ${escapeHtml(label.toUpperCase())}</p>
+${table('A. MATERIAL COST', 'Material Description', rows.filter((l) => l.kind === 'material'))}
+${table('B. LABOR COST', 'Work Description', rows.filter((l) => l.kind === 'labor'))}
+${table('C. OTHER CHARGES', 'Description', rows.filter((l) => l.kind === 'fee'))}`;
+  };
+  const fee = (n: number | null) => (n === null ? '<span class="io-blank">&nbsp;</span>' : peso(n));
+  const grand = data.applicationFee === null && data.guaranteeDeposit === null
+    ? '<span class="io-blank">&nbsp;</span>'
+    : peso(data.totalCost + (data.applicationFee ?? 0) + (data.guaranteeDeposit ?? 0));
+  const sign = (caption: string) => `<div class="io-sign"><div></div><span>${escapeHtml(caption)}</span></div>`;
+
+  const body = `
+<div class="io-grid">
+  <dl><div><dt>Name</dt><dd>${escapeHtml(data.customerName || '—')}</dd></div></dl>
+  <dl><div><dt>Date</dt><dd>${escapeHtml(data.date)}</dd></div></dl>
+  <dl><div><dt>Address</dt><dd>${escapeHtml(data.address || '—')}</dd></div></dl>
+  <dl><div><dt>Nature of Application</dt><dd>${escapeHtml(data.nature)}</dd></div></dl>
+  <dl><div><dt>Reference</dt><dd>${escapeHtml(data.refCode)}</dd></div></dl>
+</div>
+${section('I', 'Installation', 'installation')}
+${section('II', 'Tapping', 'tapping')}
+<p class="io-section">COST BREAKDOWN</p>
+<table class="ce-breakdown">
+  <tbody>
+    ${data.breakdown.map((b) => `<tr><td>${escapeHtml(b.label)}</td><td class="num">${peso(b.amount)}</td></tr>`).join('')}
+    <tr class="ce-total"><td>TOTAL COST</td><td class="num">${peso(data.totalCost)}</td></tr>
+    <tr><td>APPLICATION FEE</td><td class="num">${fee(data.applicationFee)}</td></tr>
+    <tr><td>GUARANTEE DEPOSIT</td><td class="num">${fee(data.guaranteeDeposit)}</td></tr>
+    <tr class="ce-grand"><td>GRAND TOTAL</td><td class="num">${grand}</td></tr>
+  </tbody>
+</table>
+<div class="ce-signs">
+  ${sign('Prepared & Estimated by')}
+  ${sign('Recommending Approval')}
+  ${sign('Approved by')}
+</div>`;
+
+  printHtml(
+    'Cost Estimate',
+    body,
+    printedBy,
+    false,
+    'Internal estimate. The customer receives the Cost Breakdown only.',
+  );
+}
+
+/**
+ * One QR label per piece (#4.5), each with its serial number — a sheet of
+ * small labels to cut out and stick on the pieces of one batch.
+ */
+export function printPieceLabels(
+  item: { sku: string; name: string; unit: string; batchNo: number; of: number },
+  labels: { serial: string; qr: string }[],
+): void {
+  const cells = labels.map((l) => `<div class="pl-label">
+  <img src="${l.qr}" alt="QR ${escapeHtml(l.serial)}">
+  <div>
+    <strong>${escapeHtml(l.serial)}</strong>
+    <span>${escapeHtml(item.name)}</span>
+    <small>Mat Code ${escapeHtml(item.sku)} · Batch #${item.batchNo}</small>
+  </div>
+</div>`).join('');
+  printHtml(
+    `Serial Labels · ${item.sku} Batch #${item.batchNo}`,
+    `<p class="meta">${labels.length} label${labels.length === 1 ? '' : 's'} · ${escapeHtml(item.name)} · batch of ${item.of} ${escapeHtml(item.unit || 'pcs')}</p><div class="pl-grid">${cells}</div>`,
+    undefined,
+    false,
+    'Stick each label on its piece. Scanning it shows the batch the piece came in.',
   );
 }
 
