@@ -1,5 +1,5 @@
-﻿/* ============================================================================
-   FlowGuard â€” Management System Theme  Â·  "God Mode" Blue Palette
+/* ============================================================================
+   FlowGuard — Management System Theme  ·  "God Mode" Blue Palette
    A cohesive, premium blue design system. Every selector the React components
    rely on is preserved; only the visual layer is upgraded.
    ========================================================================== */
@@ -741,7 +741,7 @@ input {
   gap: 10px;
 }
 
-/* Archive button â€” subtle danger tint. */
+/* Archive button — subtle danger tint. */
 .btn-action.btn-archive:hover {
   border-color: #f6c6d4;
   color: var(--bad);
@@ -1279,7 +1279,7 @@ td strong {
   box-shadow: 0 1px 0 var(--line);
 }
 
-/* â”€â”€â”€ Shared single-row cell behaviour for the three dense operational tables â”€ */
+/* ─── Shared single-row cell behaviour for the three dense operational tables ─ */
 .incidents-table td,
 .job-orders-table td,
 .inventory-materials-table td,
@@ -1342,7 +1342,7 @@ td strong {
   white-space: nowrap;
 }
 
-/* Single button (e.g. View-only) â€” just full width */
+/* Single button (e.g. View-only) — just full width */
 .incidents-table .action-group > .btn-action,
 .job-orders-table .action-group > .btn-action,
 .inventory-materials-table .action-group > .btn-action,
@@ -1353,10 +1353,10 @@ td strong {
   font-size: 12px;
 }
 
-/* â”€â”€ Inventory table â”€â”€ 8 data cols + 1 action */
+/* ── Inventory table ── 8 data cols + 1 action */
 .inventory-materials-table table {
   table-layout: fixed;
-  min-width: 1010px;
+  min-width: 1120px;
 }
 
 .inventory-materials-table th:nth-child(1) { width: 100px; } /* SKU */
@@ -1367,13 +1367,13 @@ td strong {
 .inventory-materials-table th:nth-child(6) { width: 80px;  } /* Size */
 .inventory-materials-table th:nth-child(7) { width: 105px; } /* Unit Price */
 .inventory-materials-table th:nth-child(8) { width: 95px;  } /* Batches */
-.inventory-materials-table th:nth-child(9) { width: 110px; } /* Status */
+.inventory-materials-table th:nth-child(9) { width: 150px; } /* Level */
 .inventory-materials-table th:last-child   { width: 220px; } /* Actions */
 
-/* ── Job Orders table ── 7 data cols + 1 action */
+/* -- Job Orders table -- 7 data cols + 1 action */
 .job-orders-table table {
   table-layout: fixed;
-  min-width: 1400px; /* wider than the panel → the table scrolls sideways instead of cutting cells */
+  min-width: 1400px; /* wider than the panel ? the table scrolls sideways instead of cutting cells */
 }
 
 .job-orders-table th:nth-child(1) { width: 110px; } /* Ref */
@@ -1409,7 +1409,7 @@ td strong {
   padding: 0 10px;
 }
 
-/* Customer ↔ Commercial Department modern support inbox. */
+/* Customer ? Commercial Department modern support inbox. */
 .support-chat-layout {
   display: grid;
   grid-template-columns: minmax(270px, 330px) minmax(0, 1fr);
@@ -1597,7 +1597,7 @@ td strong {
 /* Incidents use the same stable, single-line table rhythm as Inventory and JOs. */
 .incidents-table table {
   table-layout: fixed;
-  min-width: 1440px; /* wider than the panel → the table scrolls sideways instead of cutting cells */
+  min-width: 1440px; /* wider than the panel ? the table scrolls sideways instead of cutting cells */
 }
 
 .incidents-table th:nth-child(1) { width: 110px; } /* Ref */
@@ -1953,7 +1953,7 @@ td strong {
   to   { opacity: 1; }
 }
 
-/* Card â€” mirrors the auth form panel look */
+/* Card — mirrors the auth form panel look */
 .otp-modal-card {
   width: 100%;
   max-width: 400px;
@@ -1985,7 +1985,7 @@ td strong {
 /* .otp-actions, .otp-cooldown, .otp-link-btn are all defined in   */
 /* auth.css and available globally via index.css import.           */
 
-/* Primary button inside the modal â€” mirrors .primary-submit in auth.css */
+/* Primary button inside the modal — mirrors .primary-submit in auth.css */
 .otp-modal-card .primary-submit {
   margin-top: 4px;
   width: 100%;
@@ -2798,7 +2798,7 @@ td strong {
   .complaint-detail-grid { grid-template-columns: 1fr; }
 }
 
-/* ── Materials Requested list inside the Job Order View modal ── */
+/* -- Materials Requested list inside the Job Order View modal -- */
 .jo-mrf-section-title { margin-top: 24px; }
 
 .jo-mrf-loading,
@@ -3010,7 +3010,7 @@ td strong {
   .jo-mrf-requester { grid-column: 1 / -1; }
 }
 
-/* Checkbox list â€” team-member picker in the job-order assignment form. */
+/* Checkbox list — team-member picker in the job-order assignment form. */
 .checkbox-list {
   display: flex;
   flex-direction: column;
@@ -3054,7 +3054,7 @@ td strong {
   cursor: pointer;
 }
 
-/* Team-member picker â€” clickable cards (no checkboxes) in the job-order form. */
+/* Team-member picker — clickable cards (no checkboxes) in the job-order form. */
 .member-list {
   display: flex;
   flex-direction: column;
@@ -3121,7 +3121,7 @@ td strong {
   background: var(--blue, #2a6fb0);
 }
 
-/* Material combobox â€” searchable inventory picker in the MRF modal. */
+/* Material combobox — searchable inventory picker in the MRF modal. */
 .combobox {
   position: relative;
 }
@@ -3756,7 +3756,7 @@ td strong {
 .saved-payment-list > div { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-soft); }
 .saved-payment-list strong { color: var(--text); }
 
-/* Payment Profile Cards — full detail view in Payment Information modal */
+/* Payment Profile Cards � full detail view in Payment Information modal */
 .payment-profile-card { display: grid; grid-template-columns: 80px 1fr auto; align-items: start; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-soft); }
 .payment-profile-card--editing { grid-template-columns: 1fr; }
 .payment-profile-card__qr { width: 80px; height: 80px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; background: #fff; flex-shrink: 0; }
@@ -4299,7 +4299,7 @@ input:checked + .slider:before {
   box-sizing: border-box;
 }
 
-/* ── Empty state ── */
+/* -- Empty state -- */
 .return-empty-state {
   padding: 22px 20px;
   border: 1.5px dashed var(--line-strong);
@@ -4310,7 +4310,7 @@ input:checked + .slider:before {
 .return-empty-state p     { margin: 0; font-size: 14px; color: var(--text); }
 .return-empty-state small { display: block; margin-top: 5px; font-size: 12px; color: var(--muted); }
 
-/* ── Card ── */
+/* -- Card -- */
 .return-material-card {
   width: 100%;
   box-sizing: border-box;
@@ -4327,7 +4327,7 @@ input:checked + .slider:before {
 .return-material-card.is-restock { border-color: #22c487; }
 .return-material-card.is-discard { border-color: #e25577; }
 
-/* ── Card header ── */
+/* -- Card header -- */
 .return-card-header {
   display: flex;
   align-items: center;
@@ -4368,14 +4368,14 @@ input:checked + .slider:before {
   white-space: nowrap;
 }
 .return-card-badge strong { color: var(--text); font-weight: 700; }
-/* Already-logged badge — amber tint */
+/* Already-logged badge � amber tint */
 .return-card-badge.is-logged {
   background: rgba(251,191,36,.12);
   border-color: rgba(251,191,36,.4);
   color: #92620a;
 }
 .return-card-badge.is-logged strong { color: #92620a; }
-/* Remaining badge — green when > 0, grey when 0 */
+/* Remaining badge � green when > 0, grey when 0 */
 .return-card-badge.is-remaining {
   background: rgba(34,196,135,.1);
   border-color: rgba(34,196,135,.35);
@@ -4405,7 +4405,7 @@ input:checked + .slider:before {
   color: #22c487;
 }
 
-/* ── Card body ── */
+/* -- Card body -- */
 .return-card-body {
   padding: 16px;
   display: flex;
@@ -4488,7 +4488,7 @@ input:checked + .slider:before {
   box-shadow: var(--ring);
 }
 
-/* Condition + Return to Inventory — side by side, each full-height */
+/* Condition + Return to Inventory � side by side, each full-height */
 .return-toggles-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -4580,7 +4580,7 @@ input:checked + .slider:before {
 
 /* ============================================================ QR Label Modal */
 
-/* The printable label card — shown inside the standard modal-body */
+/* The printable label card � shown inside the standard modal-body */
 .qr-label {
   display: flex;
   flex-direction: column;
@@ -4643,7 +4643,7 @@ input:checked + .slider:before {
   /* Hide everything except the modal card containing the label */
   body > * { display: none !important; }
 
-  /* Reveal only the modal overlay and card, at full page size — no screen
+  /* Reveal only the modal overlay and card, at full page size � no screen
      max-height / scroll box, so nothing is cut off at the edges (Ctrl+P). */
   .modal-overlay.is-active { display: block !important; position: static !important; background: none !important; padding: 0 !important; overflow: visible !important; }
   .modal-card {
@@ -4832,10 +4832,10 @@ input:checked + .slider:before {
 }
 
 /* ================================================================
-   Advisory View Modal — Commercial Department
+   Advisory View Modal � Commercial Department
    ================================================================ */
 
-/* Top banner — color-coded by advisory type */
+/* Top banner � color-coded by advisory type */
 .adv-modal-banner {
   display: flex;
   align-items: center;
@@ -4892,7 +4892,7 @@ input:checked + .slider:before {
   color: var(--text);
 }
 
-/* Body text — preserve line breaks */
+/* Body text � preserve line breaks */
 .adv-modal-body-text {
   white-space: pre-wrap;
   word-break: break-word;
@@ -4994,7 +4994,7 @@ input:checked + .slider:before {
 }
 
 /* ================================================================
-   BarangayCombobox — dashboard variant
+   BarangayCombobox � dashboard variant
    ================================================================ */
 
 .brgy-field {
@@ -5038,7 +5038,7 @@ input:checked + .slider:before {
 }
 
 
-/* AddressInput — dashboard purok text input */
+/* AddressInput � dashboard purok text input */
 .address-purok-input {
   width: 100%;
   padding: 0 12px;
@@ -5066,7 +5066,7 @@ input:checked + .slider:before {
 
 
 /* ================================================================
-   Users Table — action column
+   Users Table � action column
    ================================================================ */
 
 /* Give the action column enough room to breathe */
@@ -5083,7 +5083,7 @@ input:checked + .slider:before {
   width: 100%;
 }
 
-/* Role select — always full width */
+/* Role select � always full width */
 .user-actions select.btn-action {
   width: 100%;
   padding-inline: 8px;
@@ -5091,7 +5091,7 @@ input:checked + .slider:before {
   text-align: left;
 }
 
-/* Buttons row — always a row, buttons share equal space */
+/* Buttons row � always a row, buttons share equal space */
 .user-actions .user-action-btns {
   display: flex;
   gap: 5px;
@@ -5105,7 +5105,7 @@ input:checked + .slider:before {
   white-space: nowrap;
 }
 
-/* Restore button — green tint */
+/* Restore button � green tint */
 .btn-action.btn-restore {
   background: #f0fdf4;
   border-color: #bbf7d0;
@@ -5335,7 +5335,7 @@ input:checked + .slider:before {
   gap: 16px;
 }
 
-/* ── Top bar: title + legend + nav all in one row ── */
+/* -- Top bar: title + legend + nav all in one row -- */
 .jocal-topbar {
   display: flex;
   align-items: center;
@@ -5380,7 +5380,7 @@ input:checked + .slider:before {
   flex-wrap: wrap;
 }
 
-/* ── Legend (inline, compact) ── */
+/* -- Legend (inline, compact) -- */
 .jocal-legend {
   display: flex;
   align-items: center;
@@ -5408,7 +5408,7 @@ input:checked + .slider:before {
   white-space: nowrap;
 }
 
-/* ── Month navigation ── */
+/* -- Month navigation -- */
 .jocal-nav {
   display: flex;
   align-items: center;
@@ -5463,7 +5463,7 @@ input:checked + .slider:before {
   color: var(--blue);
 }
 
-/* ── 7-column grid ── */
+/* -- 7-column grid -- */
 .jocal-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -5480,7 +5480,7 @@ input:checked + .slider:before {
   letter-spacing: 0.05em;
 }
 
-/* ── Day cell — clean, minimal ── */
+/* -- Day cell � clean, minimal -- */
 .jocal-cell {
   position: relative;
   min-height: 52px;
@@ -5549,7 +5549,7 @@ input:checked + .slider:before {
   flex: none;
 }
 
-/* Accent bars — thin colored strips pinned to cell bottom */
+/* Accent bars � thin colored strips pinned to cell bottom */
 .jocal-accents {
   position: absolute;
   bottom: 0;
@@ -5567,7 +5567,7 @@ input:checked + .slider:before {
   min-width: 0;
 }
 
-/* ── Detail panel — inline below grid ── */
+/* -- Detail panel � inline below grid -- */
 .jocal-detail {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -6584,8 +6584,9 @@ input:checked + .slider:before {
 }
 
 /* ============================================================ Inventory levels (#6/#7) */
-.level-cell { display: inline-flex; flex-direction: column; gap: 5px; min-width: 96px; }
-.level-meter { display: block; height: 5px; border-radius: 999px; background: #eef1f5; overflow: hidden; }
+.level-cell { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
+.level-cell .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.level-meter { display: block; height: 5px; border-radius: 999px; background: #eef1f5; overflow: hidden; width: 100%; }
 .level-meter > span { display: block; height: 100%; border-radius: inherit; background: currentColor; }
 .level-meter.paid { color: #16a37b; }
 .level-meter.pending { color: #d98a2b; }
@@ -6780,7 +6781,7 @@ input:checked + .slider:before {
 .charge-choice small { color: var(--muted); }
 
 /* ============================================================ Transaction History */
-/* Compact date range — same shell as the top-bar search box. */
+/* Compact date range � same shell as the top-bar search box. */
 .date-range {
   height: 42px;
   display: inline-flex;
@@ -6938,7 +6939,7 @@ input:checked + .slider:before {
   line-height: 1.5;
 }
 
-/* ─── FIFO stock batches ─────────────────────────────────────────────────── */
+/* --- FIFO stock batches --------------------------------------------------- */
 .btn-action.btn-batches {
   color: var(--blue-700);
   border-color: var(--blue-100);
