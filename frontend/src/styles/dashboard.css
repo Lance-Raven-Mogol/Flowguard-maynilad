@@ -6643,49 +6643,63 @@ input:checked + .slider:before {
 .charges-covered strong { display: block; }
 .charges-covered small { color: var(--muted); }
 .charges-add { display: flex; gap: 8px; flex-wrap: wrap; }
-.charges-table tfoot th { text-align: left; border-top: 2px solid #e3e8f0; padding-top: 8px; }
-.charges-table tfoot th.num, .charges-table td.num { text-align: right; }
-/* Long material names wrap instead of widening the table past the modal. */
-.charges-table td:nth-child(2), .required-materials-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
-.charges-table td small { display: block; color: var(--muted); font-size: 11.5px; }
+
+/* Read-only charges table (Price Breakdown view) */
+.charges-readonly-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--line-strong); }
+.charges-readonly-wrap::-webkit-scrollbar { height: 8px; }
+.charges-readonly-wrap::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+.charges-readonly-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 13px; }
+.charges-readonly-table th,
+.charges-readonly-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.charges-readonly-table th { background: var(--panel-soft); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.charges-readonly-table td.num, .charges-readonly-table th.num { text-align: right; white-space: nowrap; }
+.charges-readonly-table th:not(.num), .charges-readonly-table td:not(.num):not(:nth-child(2)) { white-space: nowrap; }
+.charges-readonly-table tbody tr:last-child td { border-bottom: none; }
+.charges-readonly-table tfoot td { border-top: 2px solid var(--line-strong); border-bottom: none; font-weight: 700; font-size: 13.5px; }
+.charges-readonly-table tfoot td.num { font-size: 15px; color: var(--text); }
+.charges-readonly-table td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+.charges-sku { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--muted); background: var(--panel-soft); border-radius: 4px; padding: 1px 5px; }
+.charges-section-row td { background: var(--blue-50); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text); padding: 6px 12px; }
 
 /* Technical Team price breakdown: one card, a labelled row per line. */
-/* Never wider than the modal: the card's contents (e.g. a long material name in
-   the dropdown) must not size the column, so the inline size is contained. */
+/* The card scrolls right instead of squeezing: each row is generously wide
+   (item | qty/UM | price | subtotal | remove) so no field feels cramped. */
 .charges-editor { grid-template-columns: minmax(0, 1fr); width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .charges-editor > * { min-width: 0; max-width: 100%; }
 .charges-editor .detail-section-title { margin-bottom: 0; }
 .charges-editor .required-materials-note { margin: 0; overflow-wrap: anywhere; }
 .charges-card { border: 1px solid var(--line-strong); border-radius: 14px; background: #fff; overflow-x: auto; overflow-y: visible; contain: inline-size; }
+.charges-card::-webkit-scrollbar { height: 8px; }
+.charges-card::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
 .charge-line > * { min-width: 0; }
 .charges-card select { max-width: 100%; text-overflow: ellipsis; }
-/* pill | description | qty+UM | unit price | subtotal | remove */
+/* item(pill+input) | qty/UM | unit price | subtotal | remove */
 .charge-line {
   display: grid;
-  grid-template-columns: 76px minmax(160px,1fr) 130px 120px 80px 34px;
-  gap: 8px;
-  align-items: center;
-  padding: 10px 16px;
+  grid-template-columns: minmax(320px, 1.6fr) 170px 170px 120px 40px;
+  gap: 14px;
+  align-items: end;
+  padding: 12px 18px;
   border-bottom: 1px solid var(--line);
-  min-width: 620px;
+  min-width: 900px;
 }
 .charge-line-head {
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: 9px;
+  padding-bottom: 9px;
   background: var(--panel-soft);
   font-size: 11px;
   font-weight: 700;
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  min-width: 900px;
 }
 .charge-line-head .num { text-align: right; }
-.charge-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+/* pill sits above the input inside the item column */
+.charge-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .charge-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 8px;
+  align-self: flex-start;
+  padding: 2px 8px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 700;
@@ -6700,9 +6714,9 @@ input:checked + .slider:before {
 .charges-card select,
 .charges-card input {
   width: 100%;
-  height: 36px;
+  height: 40px;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   font-size: 13px;
@@ -6714,34 +6728,38 @@ input:checked + .slider:before {
 }
 .charges-card select:focus,
 .charges-card input:focus { border-color: var(--blue); box-shadow: var(--ring); }
-.charge-hint { font-size: 11.5px; color: var(--muted); }
+.charge-hint { font-size: 11px; color: var(--muted); }
 .charge-hint.is-warn { color: #b26b00; }
-/* qty col: number input + unit label or UM short input */
-.charge-qty-field { display: flex; align-items: center; gap: 5px; min-width: 0; }
+/* qty col */
+.charge-qty-field { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .charge-qty-field input[type="number"],
-.charge-qty-field input[type="text"]:not(.charge-um-short) { width: 52px !important; flex: none; text-align: right; }
-.charge-um-short { width: 44px !important; text-align: center !important; padding: 0 4px !important; font-size: 12px !important; }
-.charge-qty-field span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.charge-qty-field input[type="text"]:not(.charge-um-short) { width: 76px !important; flex: none; text-align: right; }
+.charge-um-short { width: 64px !important; text-align: center !important; padding: 0 6px !important; font-size: 12px !important; flex: none; }
+.charge-qty-field span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 /* unit price col */
 .charge-peso-field { position: relative; min-width: 0; }
 .charge-peso-field > span { position: absolute; top: 50%; left: 10px; transform: translateY(-50%); font-weight: 700; color: var(--text-soft); pointer-events: none; font-size: 13px; }
 .charges-card .charge-peso-field input { padding-left: 24px; text-align: right; }
-.charge-auto-price { font-size: 12px; color: var(--muted); text-align: center; }
+.charge-auto-price { font-size: 11px; color: var(--muted); text-align: center; }
 /* subtotal */
-.charge-amount { line-height: 36px; text-align: right; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.charge-amount { text-align: right; font-size: 13.5px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+/* remove */
 .charge-remove {
-  width: 34px;
+  width: 36px;
   height: 36px;
-  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  font-size: 14px;
 }
 .charge-remove:hover { color: var(--bad); border-color: #f6c6d4; background: #fdebf2; }
-.charges-empty { margin: 0; padding: 18px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
-.charges-card .charges-add { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.charges-empty { margin: 0; padding: 18px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); min-width: 900px; }
+.charges-card .charges-add { padding: 12px 18px; border-bottom: 1px solid var(--line); min-width: 900px; }
 .charge-add-btn {
   padding: 7px 14px;
   border: 1px dashed var(--line-strong);
@@ -6753,12 +6771,13 @@ input:checked + .slider:before {
   cursor: pointer;
 }
 .charge-add-btn:hover { border-color: var(--blue); background: var(--blue-50); }
-.charges-total { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 16px; background: var(--panel-soft); }
+.charges-total { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 18px; background: var(--panel-soft); min-width: 900px; }
 .charges-total span { font-size: 13px; font-weight: 700; color: var(--text-soft); text-transform: uppercase; letter-spacing: 0.04em; }
 .charges-total strong { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
 .charges-footnote { color: var(--muted); font-size: 12px; line-height: 1.5; }
 @media (max-width: 640px) {
-  .charge-line { grid-template-columns: 70px minmax(0,1fr) 90px 34px; gap: 8px; padding: 12px 14px; }
+  .charge-line { grid-template-columns: 70px minmax(0,1fr) 90px 34px; gap: 8px; padding: 12px 14px; min-width: 480px; }
+  .charge-line-head, .charges-empty, .charges-card .charges-add, .charges-total, .charge-section-head { min-width: 480px; }
   .charge-line-head { display: none; }
   .charge-amount { display: none; }
   .charges-card .charges-add, .charges-total { padding-left: 14px; padding-right: 14px; }}
@@ -7148,9 +7167,9 @@ input:checked + .slider:before {
 
 /* Price Breakdown by section: I. Installation, II. Tapping (Maynilad estimate format). */
 .charge-section + .charge-section { border-top: 2px solid var(--line-strong); }
-.charge-section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 12px 16px; background: var(--blue-50); border-bottom: 1px solid var(--line); }
-.charge-section-head strong { font-size: 13px; color: var(--text); text-transform: uppercase; letter-spacing: 0.04em; }
-.charge-section-head span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.charge-section-head { display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 12px 18px; background: var(--blue-50); border-bottom: 1px solid var(--line); min-width: 900px; }
+.charge-section-head strong { font-size: 13px; color: var(--text); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+.charge-section-head span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .charges-total small { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--muted); }
 .charges-table .charges-section-row td { background: var(--panel-soft); font-weight: 700; color: var(--text); }
 /* Customer-facing Cost Breakdown. */

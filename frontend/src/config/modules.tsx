@@ -1346,15 +1346,15 @@ const CHARGE_KIND_LABEL: Record<ChargeLine['kind'], string> = {
   material: 'Material', nonstock: 'Non-stock', labor: 'Labor', fee: 'Other fee', discount: 'Discount',
   application_fee: 'Application Fee', guarantee_fee: 'Guarantee Deposit',
 };
-/** Lines priced as quantity × unit cost: inventory materials, non-stock items and labor. */
-const hasQty = (kind: ChargeLine['kind']) => kind === 'material' || kind === 'nonstock' || kind === 'labor';
+/** Lines priced as quantity × unit cost: inventory materials and non-stock items (labor is a flat price). */
+const hasQty = (kind: ChargeLine['kind']) => kind === 'material' || kind === 'nonstock';
 /** Discounts are stored as negative amounts; show them as "− ₱ x". */
 const signedMoney = (v: unknown): string => (Number(v) < 0 ? `− ${money(-Number(v))}` : money(v));
 const noChargeLabel = 'No charge — covered by Maynilad';
 const chargeLines = (row: EntityRow): ChargeLine[] => (Array.isArray(row.charges) ? (row.charges as ChargeLine[]) : []);
-/** A line with a quantity to show: an inventory item (has a code), a non-stock item, or labor with a UM. */
+/** Only materials and non-stock show qty + unit cost columns; labor and fees show amount only. */
 const showsQty = (line: ChargeLine) =>
-  line.kind === 'nonstock' || (line.kind === 'material' && Boolean(line.material_sku)) || (line.kind === 'labor' && Boolean(line.unit));
+  line.kind === 'nonstock' || (line.kind === 'material' && Boolean(line.material_sku));
 
 /* ----------------------------------------- Cost Breakdown (Commercial, #3.1) */
 /** Concern of a New Water Connection: its bill must carry the Application Fee. */
@@ -1588,15 +1588,18 @@ function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown })
   const groups = sectioned
     ? CHARGE_SECTIONS.map((sec) => ({ sec, lines: lines.filter((l) => sectionOf(l) === sec.id) })).filter((g) => g.lines.length)
     : [{ sec: null, lines }];
+  // Only show the Qty / Unit Price columns when at least one line is priced per unit.
+  const showQtyCols = lines.some(showsQty);
+  const colCount = showQtyCols ? 5 : 3;
   return (
-    <div className="mrf-items-table-wrap">
-      <table className="mrf-items-table charges-table">
+    <div className="charges-readonly-wrap">
+      <table className="charges-readonly-table">
         <thead>
           <tr>
             <th>Type</th>
             <th>Description</th>
-            <th className="num">Qty</th>
-            <th className="num">Unit Cost</th>
+            {showQtyCols && <th className="num">Qty</th>}
+            {showQtyCols && <th className="num">Unit Price</th>}
             <th className="num">Amount</th>
           </tr>
         </thead>
@@ -1605,16 +1608,24 @@ function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown })
             <Fragment key={g.sec?.id ?? 'all'}>
               {g.sec && (
                 <tr className="charges-section-row">
-                  <td colSpan={4}>{g.sec.roman}. {g.sec.label}</td>
+                  <td colSpan={colCount - 1}>{g.sec.roman}. {g.sec.label}</td>
                   <td className="num">{money(linesTotal(g.lines))}</td>
                 </tr>
               )}
               {g.lines.map((line, i) => (
                 <tr key={`${line.kind}-${i}`}>
-                  <td>{CHARGE_KIND_LABEL[line.kind] ?? line.kind}</td>
-                  <td>{line.description}{line.material_sku && <small>{line.material_sku}</small>}</td>
-                  <td className="num">{showsQty(line) ? `${line.quantity} ${line.unit ?? ''}`.trim() : '—'}</td>
-                  <td className="num">{showsQty(line) ? money(line.unit_price) : '—'}</td>
+                  <td><span className={`charge-pill is-${line.kind}`}>{CHARGE_KIND_LABEL[line.kind] ?? line.kind}</span></td>
+                  <td>
+                    {line.description}
+                    {line.material_sku && <small className="charges-sku">{line.material_sku}</small>}
+                    {line.kind === 'nonstock' && line.unit && <small className="charges-sku">{line.unit}</small>}
+                  </td>
+                  {showQtyCols ? (
+                    <>
+                      <td className="num">{showsQty(line) ? `${line.quantity} ${line.unit ?? ''}`.trim() : '—'}</td>
+                      <td className="num">{showsQty(line) ? money(line.unit_price) : '—'}</td>
+                    </>
+                  ) : null}
                   <td className="num">{signedMoney(line.amount)}</td>
                 </tr>
               ))}
@@ -1623,8 +1634,8 @@ function ChargesTable({ lines, total }: { lines: ChargeLine[]; total: unknown })
         </tbody>
         <tfoot>
           <tr>
-            <th colSpan={4}>Total Price</th>
-            <th className="num">{money(total)}</th>
+            <td colSpan={colCount - 1}>Total Price</td>
+            <td className="num">{money(total)}</td>
           </tr>
         </tfoot>
       </table>
@@ -1640,7 +1651,7 @@ interface ChargeDraft {
   quantity: string;
   description: string;
   amount: string;
-  /** Non-stock items and labor: the UM and the cost per unit, entered by the Technical Team. */
+  /** Non-stock items: the UM and the cost per unit, entered by the Technical Team. */
   unit: string;
   unitPrice: string;
 }
@@ -1657,16 +1668,11 @@ const newChargeDraft = (kind: ChargeLine['kind'], section: ChargeSection = 'inst
 });
 /** A number with at most 2 decimals, or '' while typing. */
 const isDecimalInput = (v: string) => /^\d*(\.\d{0,2})?$/.test(v);
-/** A line priced by hand: quantity × the cost per unit, to the centavo. */
+/** A line priced by hand: quantity × the cost per unit for non-stock; flat price for labor. */
 const perUnitAmount = (d: ChargeDraft) =>
-  d.kind === 'labor'
+  d.kind === 'labor' || d.kind === 'fee'
     ? Math.round((Number(d.unitPrice) || 0) * 100) / 100
     : Math.round((Number(d.quantity) || 0) * (Number(d.unitPrice) || 0) * 100) / 100;
-/** "₱100.00 × 10 (Batch #1) + ₱120.00 × 2 (Batch #2)" — where a FIFO-priced quantity comes from. */
-function fifoHint(plan: BatchSlice[], unit: string, fallbackPrice: unknown): string {
-  if (plan.length <= 1) return `${money(plan[0]?.unit_price ?? fallbackPrice)} per ${unit}${plan[0]?.batch_no ? ` · Batch #${plan[0].batch_no}` : ''}`;
-  return `FIFO: ${plan.map((s) => `${money(s.unit_price)} × ${s.quantity}${s.batch_no ? ` (Batch #${s.batch_no})` : ' (next batch)'}`).join(' + ')}`;
-}
 const chargeDraftsFrom = (row: EntityRow): ChargeDraft[] => {
   const lines = chargeLines(row);
   if (!lines.length) {
@@ -1689,15 +1695,17 @@ const chargeDraftsFrom = (row: EntityRow): ChargeDraft[] => {
       same.quantity = String(Number(same.quantity) + Number(line.quantity));
       continue;
     }
-    const perUnit = line.kind === 'nonstock' || line.kind === 'labor';
+    const perUnit = line.kind === 'nonstock';
+    // Labor is a flat price: older lines may carry only an amount.
+    const laborPrice = String(line.unit_price ?? line.amount ?? '');
     drafts.push({
       ...newChargeDraft(line.kind, section),
       sku: line.material_sku,
       quantity: String(line.quantity),
       description: line.description,
-      amount: hasQty(line.kind) ? '' : String(line.amount),
+      amount: hasQty(line.kind) ? '' : String(line.amount ?? ''),
       unit: perUnit ? String(line.unit ?? '') : '',
-      unitPrice: perUnit ? String(line.unit_price) : '',
+      unitPrice: perUnit ? String(line.unit_price) : line.kind === 'labor' ? laborPrice : '',
     });
   }
   return drafts;
@@ -1863,11 +1871,9 @@ function ChargesEditor({
     return (
       <div className="charge-line" key={d.key}>
 
-        {/* pill */}
-        <span className={`charge-pill is-${d.kind}`}>{CHARGE_KIND_LABEL[d.kind]}</span>
-
-        {/* description / picker */}
+        {/* col 1: pill + description/picker */}
         <div className="charge-item">
+          <span className={`charge-pill is-${d.kind}`}>{CHARGE_KIND_LABEL[d.kind]}</span>
           {d.kind === 'material' ? (
             <InventoryPicker
               materials={unpricedOf(d.sku) ? [unpricedOf(d.sku)!, ...priced] : priced}
@@ -1882,64 +1888,51 @@ function ChargesEditor({
               value={d.description}
               aria-label="Description"
               placeholder={
-                d.kind === 'labor' ? 'e.g. MSA 1A1 Installation'
-                : d.kind === 'nonstock' ? 'e.g. Cement, gravel, sand'
-                : 'e.g. Excavation permit'
+                d.kind === 'labor' ? 'Work description'
+                : d.kind === 'nonstock' ? 'Item name'
+                : 'Description'
               }
               onChange={(e) => update(d.key, { description: e.target.value })}
             />
           )}
-          {mat && (
-            <small className={materialOf(d.sku) ? 'charge-hint' : 'charge-hint is-warn'}>
-              {materialOf(d.sku)
-                ? <><>{fifoHint(planOf(d), String(mat.unit ?? 'unit'), mat.unit_price)}</> · <button type="button" className="charge-batches-link" onClick={() => setBatchTarget(mat)}>View batches</button></>
-                : 'No unit price — counts as ₱0.00'}
-            </small>
+          {mat && !materialOf(d.sku) && (
+            <small className="charge-hint is-warn">No unit price — counts as ₱0.00</small>
           )}
         </div>
 
-        {/* qty / UM */}
+        {/* col 2: qty / UM — labor has no quantity, only price; fee has no qty either */}
         {d.kind === 'material' ? (
           <div className="charge-qty-field">
-            <input
-              type="number" min={1} step={1} aria-label="Quantity"
+            <input type="number" min={1} step={1} aria-label="Quantity"
               value={d.quantity}
               onChange={(e) => update(d.key, { quantity: e.target.value })}
             />
-            <span>{mat ? String(mat.unit ?? 'units') : 'qty'}</span>
+            <span>{mat ? String(mat.unit ?? 'units') : 'units'}</span>
           </div>
         ) : d.kind === 'nonstock' ? (
           <div className="charge-qty-field">
-            <input
-              type="text" inputMode="decimal" aria-label="Quantity"
+            <input type="text" inputMode="decimal" aria-label="Quantity"
               value={d.quantity}
               onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { quantity: e.target.value }); }}
             />
-            <input
-              className="charge-um-short" aria-label="UM" placeholder="UM" maxLength={8}
+            <input className="charge-um-short" aria-label="UM" placeholder="UM" maxLength={8}
               value={d.unit}
               onChange={(e) => update(d.key, { unit: e.target.value })}
             />
           </div>
-        ) : d.kind === 'labor' ? (
-          <input
-            className="charge-um-short" aria-label="UM" placeholder="UM (EA, LM)" maxLength={8}
-            value={d.unit}
-            onChange={(e) => update(d.key, { unit: e.target.value })}
-          />
         ) : (
           <span />
         )}
 
-        {/* unit price / amount */}
+        {/* col 3: unit price / amount */}
         {d.kind === 'material' ? (
-          <span className="charge-auto-price">{mat && materialOf(d.sku) ? 'FIFO' : '—'}</span>
+          <span className="charge-auto-price">auto</span>
         ) : (
           <div className="charge-peso-field">
             <span>₱</span>
             <input
               type="text" inputMode="decimal"
-              aria-label={d.kind === 'fee' ? 'Amount' : 'Unit price'}
+              aria-label={d.kind === 'fee' ? 'Amount' : d.kind === 'labor' ? 'Labor price' : 'Unit price'}
               placeholder="0.00"
               value={d.kind === 'fee' ? d.amount : d.unitPrice}
               onChange={(e) => {
@@ -1952,15 +1945,11 @@ function ChargesEditor({
           </div>
         )}
 
-        {/* subtotal */}
+        {/* col 4: subtotal */}
         <strong className="charge-amount">{money(lineAmount(d))}</strong>
 
-        {/* remove */}
-        <button
-          type="button"
-          className="charge-remove"
-          aria-label="Remove line"
-          title="Remove line"
+        {/* col 5: remove */}
+        <button type="button" className="charge-remove" aria-label="Remove" title="Remove"
           onClick={() => onDrafts(drafts.filter((x) => x.key !== d.key))}
         >✕</button>
       </div>
@@ -1993,10 +1982,9 @@ function ChargesEditor({
               {lines.length > 0 ? (
                 <>
                   <div className="charge-line charge-line-head" aria-hidden="true">
-                    <span></span>
                     <span>Item</span>
                     <span>Qty / UM</span>
-                    <span>Unit Price</span>
+                    <span>Price</span>
                     <span className="num">Subtotal</span>
                     <span />
                   </div>
@@ -2020,8 +2008,8 @@ function ChargesEditor({
         </div>
       </div>
       <small className="charges-footnote">
-        Material prices come from Inventory. Non-stock items (cement, gravel, sand…) and labor are priced by you per unit (UM).
-        The Commercial Department adds the 12% VAT, the Application Fee and the Guarantee Deposit in the customer's Cost Breakdown.
+        Material prices come from Inventory. Non-stock items (cement, gravel, sand…) are priced per unit (quantity × unit cost);
+        labor is a flat price (no quantity). The Commercial Department adds the 12% VAT, the Application Fee and the Guarantee Deposit in the customer's Cost Breakdown.
         {priced.length === 0 && ' No inventory item has a unit price yet — set prices in the Material List first.'}
       </small>
     </div>
@@ -2944,7 +2932,7 @@ function IncidentViewButton({
               : !Number.isInteger(qty) || qty <= 0 ? 'Enter a whole-number quantity for every material.' : ''
             : d.kind === 'labor'
               ? !d.description.trim() ? 'Enter the work description of every labor line.'
-                : !(Number(d.unitPrice) > 0) ? `Enter the amount for "${d.description.trim()}".` : ''
+                : !(Number(d.unitPrice) > 0) ? `Enter the labor price for "${d.description.trim()}".` : ''
             : d.kind === 'nonstock'
               ? !d.description.trim() ? 'Name every non-stock item.'
                 : !(qty > 0) ? `Enter a quantity for "${d.description.trim()}".`
@@ -2960,7 +2948,7 @@ function IncidentViewButton({
         patch.charges = chargeDrafts.map((d) => d.kind === 'material'
           ? { kind: 'material', section: d.section, material_sku: d.sku, quantity: Number(d.quantity) }
           : d.kind === 'labor'
-            ? { kind: 'labor', section: d.section, description: d.description.trim(), quantity: 1, unit: d.unit.trim(), unit_price: Number(d.unitPrice) }
+            ? { kind: 'labor', section: d.section, description: d.description.trim(), quantity: 1, amount: Number(d.unitPrice) }
           : d.kind === 'nonstock'
             ? { kind: 'nonstock', section: d.section, description: d.description.trim(), quantity: Number(d.quantity), unit: d.unit.trim(), unit_price: Number(d.unitPrice) }
           : { kind: d.kind, section: d.section, description: d.description.trim(), amount: Number(d.amount) });
