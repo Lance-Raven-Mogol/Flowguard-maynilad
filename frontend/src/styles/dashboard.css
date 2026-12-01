@@ -6557,7 +6557,7 @@ input:checked + .slider:before {
 /* ------------------------------------------- MRF: items table + review modal */
 
 /* Requests table: fixed columns + sideways scroll, like the other dense tables. */
-.requests-table table { table-layout: fixed; min-width: 1240px; }
+.requests-table table { table-layout: fixed; min-width: 1280px; }
 .requests-table th:nth-child(1) { width: 100px; } /* Ref */
 .requests-table th:nth-child(2) { width: 90px;  } /* Type */
 .requests-table th:nth-child(3) { width: 240px; } /* Item */
@@ -6565,8 +6565,13 @@ input:checked + .slider:before {
 .requests-table th:nth-child(5) { width: 110px; } /* Stock */
 .requests-table th:nth-child(6) { width: 120px; } /* Details */
 .requests-table th:nth-child(7) { width: 150px; } /* Requested By */
-.requests-table th:nth-child(8) { width: 120px; } /* Status */
+.requests-table th:nth-child(8) { width: 160px; } /* Status */
 .requests-table th:last-child  { width: 240px; } /* Actions */
+/* The Status pill ("For GM Approval", "For Release"…) must never be clipped. */
+.requests-table td:nth-child(8) > * { overflow: visible !important; text-overflow: unset !important; white-space: nowrap; }
+.requests-table td:nth-child(8) .status { max-width: none; }
+.requests-table .status, .requests-table .badge { white-space: nowrap; }
+.requests-table .status::before { flex: none; }
 
 /* Requests table: View + workflow button share the top row (2 columns);
    Archive sits below, spanning exactly the width the two above occupy. */
