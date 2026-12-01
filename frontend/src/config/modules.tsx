@@ -1878,16 +1878,17 @@ function ChargesEditor({
               onChange={(e) => update(d.key, { description: e.target.value })}
             />
           )}
-          {mat && (
-            <small className={materialOf(d.sku) ? 'charge-hint' : 'charge-hint is-warn'}>
-              {materialOf(d.sku)
-                ? fifoHint(planOf(d), String(mat.unit ?? 'unit'), mat.unit_price)
-                : 'No unit price in Inventory — this line counts as ₱0.00'}
-              {' '}
+          {mat && materialOf(d.sku) && (
+            <small className="charge-hint">
+              {fifoHint(planOf(d), String(mat.unit ?? 'unit'), mat.unit_price)}
+              {' · '}
               <button type="button" className="charge-batches-link" onClick={() => setBatchTarget(mat)}>
                 View batches
               </button>
             </small>
+          )}
+          {mat && !materialOf(d.sku) && (
+            <small className="charge-hint is-warn">No unit price — counts as ₱0.00</small>
           )}
         </div>
 
@@ -2020,8 +2021,10 @@ function ChargesEditor({
               {lines.length > 0 ? (
                 <>
                   <div className="charge-line charge-line-head" aria-hidden="true">
+                    <span></span>
                     <span>Item</span>
-                    <span>Qty / Unit Cost</span>
+                    <span>Qty / UM</span>
+                    <span>Unit Price</span>
                     <span className="num">Subtotal</span>
                     <span />
                   </div>
