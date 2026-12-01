@@ -4496,7 +4496,7 @@ export function JobOrdersModule({ filter, readOnly = false, title }: ModuleProps
       actionLabel="Action"
       archivable={canWrite && !isContractor && !isInhouseTeam}
       renderCreate={({ reload }) => (
-        isCommercial ? <CreateJobOrderButton onCreated={reload} /> : null
+        (isCommercial || isGM) ? <CreateJobOrderButton onCreated={reload} /> : null
       )}
       metrics={(rows) => [
         metric('j1', 'Total Job Orders', String(rows.length), 'clipboard-list', 'customers'),
