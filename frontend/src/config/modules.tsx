@@ -4,6 +4,7 @@
  * material requests, assets + health scoring, advisories, users) to live data.
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import ReactDOM from 'react-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import type { BadgeTone, Metric, ResourceTable, StatusTone, TableCell } from '../models/types';
 import { ROLES } from '../models/types';
@@ -1727,6 +1728,7 @@ function InventoryPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(-1);
+  const [dropPos, setDropPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const selected = materials.find((m) => String(m.sku) === sku);
 
@@ -1740,7 +1742,13 @@ function InventoryPicker({
       .slice(0, 50);
   }, [materials, query]);
 
-  useEffect(() => {
+  const computePos = () => {
+    if (!wrapRef.current) return;
+    const rect = wrapRef.current.getBoundingClientRect();
+    setDropPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+  };
+
+    useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -1779,8 +1787,8 @@ function InventoryPicker({
           aria-label="Material"
           value={open ? query : String(selected?.name ?? '')}
           placeholder="Type the code (SKU) or name…"
-          onFocus={() => { setQuery(''); setOpen(true); }}
-          onChange={(e) => { setQuery(e.target.value); setOpen(true); setHighlight(-1); }}
+          onFocus={() => { setQuery(''); computePos(); setOpen(true); }}
+          onChange={(e) => { setQuery(e.target.value); computePos(); setOpen(true); setHighlight(-1); }}
           onKeyDown={onKeyDown}
         />
         {selected && <span className="combobox-chip">{String(selected.sku ?? '')}</span>}
@@ -1789,15 +1797,19 @@ function InventoryPicker({
           className="combobox-caret"
           tabIndex={-1}
           aria-label="Toggle inventory list"
-          onClick={() => (open ? close() : setOpen(true))}
+          onClick={() => { if (open) { close(); } else { computePos(); setOpen(true); } }}
         >
           ▾
         </button>
       </div>
-      {open && (
-        <ul className="combobox-list" role="listbox">
+      {open && dropPos ? ReactDOM.createPortal(
+        <ul
+          className="combobox-list"
+          role="listbox"
+          style={{ position: 'fixed', top: dropPos.top, left: dropPos.left, width: dropPos.width, zIndex: 9999 }}
+        >
           {filtered.length === 0 ? (
-            <li className="combobox-empty">No inventory item matches “{query.trim()}”.</li>
+            <li className="combobox-empty">No item matches.</li>
           ) : filtered.map((m, i) => (
             <li
               key={String(m.id)}
@@ -1812,8 +1824,9 @@ function InventoryPicker({
               <span className="combobox-stock">{describe(m)}</span>
             </li>
           ))}
-        </ul>
-      )}
+        </ul>,
+        document.body,
+      ) : null}
     </div>
   );
 }
@@ -5315,7 +5328,7 @@ function MaterialCombobox({
     return list.slice(0, 50);
   }, [inventory, value.name]);
 
-  useEffect(() => {
+    useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
@@ -5452,7 +5465,7 @@ function JobOrderCombobox({
     setQuery(selected ? labelOf(selected) : ''); // discard un-committed typing
   };
 
-  useEffect(() => {
+    useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) close();
     };
