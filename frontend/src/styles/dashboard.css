@@ -6658,12 +6658,13 @@ input:checked + .slider:before {
 .charges-card { border: 1px solid var(--line-strong); border-radius: 14px; background: #fff; overflow: hidden; contain: inline-size; }
 .charge-line > * { min-width: 0; }
 .charges-card select { max-width: 100%; text-overflow: ellipsis; }
+/* pill + description + qty + price + total + remove */
 .charge-line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 132px 112px 34px;
-  gap: 14px;
-  align-items: end;
-  padding: 14px 16px;
+  grid-template-columns: 80px minmax(0,1fr) 110px 120px 90px 34px;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--line);
 }
 .charge-line-head {
@@ -6678,21 +6679,27 @@ input:checked + .slider:before {
   letter-spacing: 0.05em;
 }
 .charge-line-head .num { text-align: right; }
-.charge-item { display: grid; gap: 6px; min-width: 0; }
+.charge-item { display: grid; gap: 4px; min-width: 0; }
 .charge-pill {
   justify-self: start;
-  padding: 2px 9px;
+  padding: 3px 9px;
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  white-space: nowrap;
 }
 .charge-pill.is-material { color: var(--blue-700); background: var(--blue-50); }
 .charge-pill.is-labor { color: #0b7a5c; background: #e3f6ef; }
 .charge-pill.is-fee { color: #8a5a12; background: #fdf1dc; }
 .charge-pill.is-nonstock { color: #6b3fa0; background: #f1e9fb; }
-/* Non-stock item: name + unit side by side; qty above the price per unit. */
+/* nonstock: UM above unit price */
+.charge-nonstock-price { display: grid; gap: 6px; min-width: 0; }
+.charge-um-inline { font-size: 12px; }
+/* labor: UM in qty column */
+.charge-um-field { min-width: 0; }
+.charge-qty-placeholder { /* empty slot keeps grid aligned */ }
 .charge-nonstock-desc { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; }
 .charge-nonstock-fields { display: grid; gap: 8px; min-width: 0; }
 .charge-nonstock-fields .charge-qty-field,
@@ -6721,9 +6728,9 @@ input:checked + .slider:before {
 .charge-peso-field,
 .charge-amount,
 .charge-remove { margin-top: 0; }
-.charge-qty-field { display: flex; align-items: center; gap: 8px; }
-.charge-qty-field input { width: 72px; flex: none; text-align: right; }
-.charge-qty-field span { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.charge-qty-field { display: flex; align-items: center; gap: 6px; }
+.charge-qty-field input { width: 60px; flex: none; text-align: right; }
+.charge-qty-field span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .charge-peso-field { position: relative; }
 .charge-peso-field > span { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); font-weight: 700; color: var(--text-soft); pointer-events: none; }
 .charges-card .charge-peso-field input { padding-left: 28px; text-align: right; }
@@ -6731,7 +6738,7 @@ input:checked + .slider:before {
 .charge-remove {
   width: 34px;
   height: 40px;
-  align-self: end;
+  align-self: center;
   border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
@@ -6757,10 +6764,9 @@ input:checked + .slider:before {
 .charges-total strong { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
 .charges-footnote { color: var(--muted); font-size: 12px; line-height: 1.5; }
 @media (max-width: 640px) {
-  .charge-line { grid-template-columns: minmax(0, 1fr) auto 34px; gap: 10px 12px; padding: 14px; }
+  .charge-line { grid-template-columns: 70px minmax(0,1fr) 90px 34px; gap: 8px; padding: 12px 14px; }
   .charge-line-head { display: none; }
-  .charge-item { grid-column: 1 / -1; }
-  .charge-qty-field, .charge-peso-field, .charge-amount, .charge-remove, .charge-nonstock-fields { margin-top: 0; }
+  .charge-amount { display: none; }
   .charges-card .charges-add, .charges-total { padding-left: 14px; padding-right: 14px; }}
 
 .charges-waived { margin: 8px 0 0; font-weight: 600; color: #16a37b; }

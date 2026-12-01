@@ -1658,7 +1658,9 @@ const newChargeDraft = (kind: ChargeLine['kind'], section: ChargeSection = 'inst
 const isDecimalInput = (v: string) => /^\d*(\.\d{0,2})?$/.test(v);
 /** A line priced by hand: quantity × the cost per unit, to the centavo. */
 const perUnitAmount = (d: ChargeDraft) =>
-  Math.round((Number(d.quantity) || 0) * (Number(d.unitPrice) || 0) * 100) / 100;
+  d.kind === 'labor'
+    ? Math.round((Number(d.unitPrice) || 0) * 100) / 100
+    : Math.round((Number(d.quantity) || 0) * (Number(d.unitPrice) || 0) * 100) / 100;
 /** "₱100.00 × 10 (Batch #1) + ₱120.00 × 2 (Batch #2)" — where a FIFO-priced quantity comes from. */
 function fifoHint(plan: BatchSlice[], unit: string, fallbackPrice: unknown): string {
   if (plan.length <= 1) return `${money(plan[0]?.unit_price ?? fallbackPrice)} per ${unit}${plan[0]?.batch_no ? ` · Batch #${plan[0].batch_no}` : ''}`;
@@ -1848,8 +1850,10 @@ function ChargesEditor({
     const perUnit = d.kind === 'nonstock' || d.kind === 'labor';
     return (
       <div className="charge-line" key={d.key}>
+        <span className={`charge-pill is-${d.kind}`}>{CHARGE_KIND_LABEL[d.kind]}</span>
+
+        {/* ── Col 1: description / picker ── */}
         <div className="charge-item">
-          <span className={`charge-pill is-${d.kind}`}>{CHARGE_KIND_LABEL[d.kind]}</span>
           {d.kind === 'material' ? (
             <InventoryPicker
               materials={unpricedOf(d.sku) ? [unpricedOf(d.sku)!, ...priced] : priced}
@@ -1860,21 +1864,12 @@ function ChargesEditor({
                 : 'no unit price'}
             />
           ) : perUnit ? (
-            <div className="charge-nonstock-desc">
-              <input
-                value={d.description}
-                aria-label={d.kind === 'labor' ? 'Work description' : 'Non-stock item'}
-                placeholder={d.kind === 'labor' ? 'e.g. MSA 1A1 Installation' : 'e.g. Cement, gravel, sand'}
-                onChange={(e) => update(d.key, { description: e.target.value })}
-              />
-              <input
-                value={d.unit}
-                aria-label="UM (unit of measure)"
-                placeholder={d.kind === 'labor' ? 'UM (EA, LM)' : 'UM (PC/S)'}
-                maxLength={20}
-                onChange={(e) => update(d.key, { unit: e.target.value })}
-              />
-            </div>
+            <input
+              value={d.description}
+              aria-label={d.kind === 'labor' ? 'Work description' : 'Non-stock item'}
+              placeholder={d.kind === 'labor' ? 'e.g. MSA 1A1 Installation' : 'e.g. Cement, gravel, sand'}
+              onChange={(e) => update(d.key, { description: e.target.value })}
+            />
           ) : (
             <input
               value={d.description}
@@ -1882,9 +1877,6 @@ function ChargesEditor({
               placeholder="e.g. Excavation permit"
               onChange={(e) => update(d.key, { description: e.target.value })}
             />
-          )}
-          {d.kind === 'nonstock' && (
-            <small className="charge-hint">Not in Inventory: enter the quantity and the cost per {d.unit.trim() || 'unit'}.</small>
           )}
           {mat && (
             <small className={materialOf(d.sku) ? 'charge-hint' : 'charge-hint is-warn'}>
@@ -1898,6 +1890,8 @@ function ChargesEditor({
             </small>
           )}
         </div>
+
+        {/* ── Col 2: qty (material + nonstock only) ── */}
         {d.kind === 'material' ? (
           <div className="charge-qty-field">
             <input
@@ -1910,30 +1904,67 @@ function ChargesEditor({
             />
             <span>{mat ? String(mat.unit ?? 'units') : 'qty'}</span>
           </div>
-        ) : perUnit ? (
-          <div className="charge-nonstock-fields">
-            <div className="charge-qty-field">
-              <input
-                type="text"
-                inputMode="decimal"
-                aria-label="Quantity"
-                value={d.quantity}
-                onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { quantity: e.target.value }); }}
-              />
-              <span>{d.unit.trim() || 'qty'}</span>
-            </div>
+        ) : d.kind === 'nonstock' ? (
+          <div className="charge-qty-field">
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label="Quantity"
+              value={d.quantity}
+              onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { quantity: e.target.value }); }}
+            />
+            <span>{d.unit.trim() || 'qty'}</span>
+          </div>
+        ) : d.kind === 'labor' ? (
+          /* UM input sits in the qty column for labor */
+          <div className="charge-um-field">
+            <input
+              value={d.unit}
+              aria-label="UM (unit of measure)"
+              placeholder="UM (EA, LM)"
+              maxLength={20}
+              onChange={(e) => update(d.key, { unit: e.target.value })}
+            />
+          </div>
+        ) : (
+          <div className="charge-qty-placeholder" />
+        )}
+
+        {/* ── Col 3: unit price / amount ── */}
+        {d.kind === 'nonstock' ? (
+          <div className="charge-nonstock-price">
+            <input
+              value={d.unit}
+              aria-label="UM"
+              placeholder="UM (PC/S)"
+              maxLength={20}
+              className="charge-um-inline"
+              onChange={(e) => update(d.key, { unit: e.target.value })}
+            />
             <div className="charge-peso-field">
               <span>₱</span>
               <input
                 type="text"
                 inputMode="decimal"
                 aria-label="Unit cost"
-                title="Unit cost"
                 placeholder="unit cost"
                 value={d.unitPrice}
                 onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { unitPrice: e.target.value }); }}
               />
             </div>
+          </div>
+        ) : perUnit ? (
+          /* labor: flat rate price */
+          <div className="charge-peso-field">
+            <span>₱</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label="Amount"
+              placeholder="0.00"
+              value={d.unitPrice}
+              onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { unitPrice: e.target.value }); }}
+            />
           </div>
         ) : (
           <div className="charge-peso-field">
@@ -1948,6 +1979,7 @@ function ChargesEditor({
             />
           </div>
         )}
+
         <strong className="charge-amount">{money(lineAmount(d))}</strong>
         <button
           type="button"
@@ -2935,12 +2967,14 @@ function IncidentViewButton({
           const problem = d.kind === 'material'
             ? !d.sku ? 'Select a material for every material line.'
               : !Number.isInteger(qty) || qty <= 0 ? 'Enter a whole-number quantity for every material.' : ''
-            : d.kind === 'nonstock' || d.kind === 'labor'
-              ? !d.description.trim() ? (d.kind === 'labor' ? 'Enter the work description of every labor line.' : 'Name every non-stock item.')
-                : d.kind === 'labor' && !d.unit.trim() ? `Enter the UM (e.g. EA, LM) of "${d.description.trim()}".`
-                  : !(qty > 0) ? `Enter a quantity for "${d.description.trim()}".`
-                    : !(Number(d.unitPrice) > 0) ? `Enter the unit cost of "${d.description.trim()}".` : ''
-            : !d.description.trim() ? 'Describe every labor / fee line.'
+            : d.kind === 'labor'
+              ? !d.description.trim() ? 'Enter the work description of every labor line.'
+                : !(Number(d.unitPrice) > 0) ? `Enter the amount for "${d.description.trim()}".` : ''
+            : d.kind === 'nonstock'
+              ? !d.description.trim() ? 'Name every non-stock item.'
+                : !(qty > 0) ? `Enter a quantity for "${d.description.trim()}".`
+                  : !(Number(d.unitPrice) > 0) ? `Enter the unit cost of "${d.description.trim()}".` : ''
+            : !d.description.trim() ? 'Describe every fee line.'
               : !(Number(d.amount) > 0) ? `Enter an amount for "${d.description.trim()}".` : '';
           if (problem) {
             notify(problem, 'error');
@@ -2950,8 +2984,10 @@ function IncidentViewButton({
         }
         patch.charges = chargeDrafts.map((d) => d.kind === 'material'
           ? { kind: 'material', section: d.section, material_sku: d.sku, quantity: Number(d.quantity) }
-          : d.kind === 'nonstock' || d.kind === 'labor'
-            ? { kind: d.kind, section: d.section, description: d.description.trim(), quantity: Number(d.quantity), unit: d.unit.trim(), unit_price: Number(d.unitPrice) }
+          : d.kind === 'labor'
+            ? { kind: 'labor', section: d.section, description: d.description.trim(), quantity: 1, unit: d.unit.trim(), unit_price: Number(d.unitPrice) }
+          : d.kind === 'nonstock'
+            ? { kind: 'nonstock', section: d.section, description: d.description.trim(), quantity: Number(d.quantity), unit: d.unit.trim(), unit_price: Number(d.unitPrice) }
           : { kind: d.kind, section: d.section, description: d.description.trim(), amount: Number(d.amount) });
         patch.status = 'for_estimation';
       }
