@@ -6,3 +6,16 @@ dist
 
 # Personal TODO list (local only)
 TODO.md
+
+# Root-level scripts and generated files (local only)
+/*.py
+/*.mjs
+/*.html
+/*.docx
+/*.pdf
+/*.png
+/*.jpg
+/*.jfif
+/doc_images/
+/flowchart.docx
+/FullPaper_Maynilad__Version2 (2).docx

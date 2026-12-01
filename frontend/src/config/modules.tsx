@@ -1548,8 +1548,8 @@ function CostBreakdownFields({
     <div className="cost-breakdown-fields">
       {itemized && (
         <details className="technical-estimate">
-          <summary>Technical Team estimate <small>(internal, not sent to the customer) · {money(incident.estimated_cost)} before VAT</small></summary>
-          <ChargesTable lines={technical} total={incident.estimated_cost} />
+          <summary>Technical Team estimate <small>(internal, not sent to the customer) · {money(linesTotal(technical))} before VAT</small></summary>
+          <ChargesTable lines={technical} total={linesTotal(technical)} />
         </details>
       )}
       <div className="form-grid">
@@ -2340,7 +2340,7 @@ function IncidentDetail({ row, hideRemarks = false }: { row: EntityRow; hideRema
           </DetailRow>
         )}
         <DetailRow label="Filed On">{dateShort(row.created_at)}</DetailRow>
-        {hasEstimate && <DetailRow label="Price">{money(row.estimated_cost)}</DetailRow>}
+        {hasEstimate && <DetailRow label="Price">{money(chargeLines(row).length > 0 ? linesTotal(chargeLines(row)) : row.estimated_cost)}</DetailRow>}
         {bill && <DetailRow label="Amount Billed">{money(bill.amount)}</DetailRow>}
         {row.billable === false && <DetailRow label="Charge">{noChargeLabel}</DetailRow>}
       </dl>
@@ -2364,7 +2364,7 @@ function IncidentDetail({ row, hideRemarks = false }: { row: EntityRow; hideRema
               Print Cost Estimate
             </button>
           </p>
-          <ChargesTable lines={chargeLines(row)} total={row.estimated_cost} />
+          <ChargesTable lines={chargeLines(row)} total={linesTotal(chargeLines(row))} />
           {row.billable === false && <p className="charges-waived">{noChargeLabel} — the customer pays nothing.</p>}
         </>
       )}
