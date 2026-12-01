@@ -1373,13 +1373,13 @@ td strong {
 /* -- Incidents table -- 8 data cols + 1 action */
 .incidents-table table {
   table-layout: fixed;
-  min-width: 1320px; /* wider than the panel — the table scrolls sideways instead of squeezing cells together */
+  min-width: 1380px; /* wider than the panel — the table scrolls sideways instead of squeezing cells together */
 }
 
 .incidents-table th:nth-child(1) { width: 100px; } /* Ref */
 .incidents-table th:nth-child(2) { width: 130px; } /* Category */
 .incidents-table th:nth-child(3) { width: 160px; } /* Concern */
-.incidents-table th:nth-child(4) { width: 140px; } /* Price */
+.incidents-table th:nth-child(4) { width: 200px; } /* Price */
 .incidents-table th:nth-child(5) { width: 270px; } /* Description */
 .incidents-table th:nth-child(6) { width: 200px; } /* Location */
 .incidents-table th:nth-child(7) { width: 100px; } /* Urgency */
@@ -1391,6 +1391,9 @@ td strong {
 .incidents-table td:nth-child(4) { padding-left: 18px; }
 .incidents-table .status, .incidents-table .badge { white-space: nowrap; }
 .incidents-table .status::before { flex: none; }
+/* The Price pill ("No charge", amount) must never be clipped by the cell. */
+.incidents-table td:nth-child(4) > * { overflow: visible !important; text-overflow: unset !important; white-space: nowrap; }
+.incidents-table td:nth-child(4) .status { max-width: none; }
 
 /* -- Job Orders table -- 7 data cols + 1 action */
 .job-orders-table table {
