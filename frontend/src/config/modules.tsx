@@ -3559,6 +3559,25 @@ function JobOrderMaterialCost({ row }: { row: EntityRow }) {
 
 type ReturnQuality = 'good' | 'fair' | 'damaged';
 
+/* ---- Self-disposed / replaced materials (no MRF/SKU link) ---- */
+interface SelfDisposeRow {
+  key: string;
+  name: string;
+  quantity: string;
+  unit: string;
+  condition: ReturnQuality;
+  remarks: string;
+}
+
+const newSelfDisposeRow = (): SelfDisposeRow => ({
+  key: Math.random().toString(36).slice(2),
+  name: '',
+  quantity: '',
+  unit: '',
+  condition: 'damaged',
+  remarks: '',
+});
+
 interface ReturnRow {
   id: string;
   /** An MRF that released this SKU — the audit entry is filed against it. */
@@ -3603,6 +3622,8 @@ function MaterialReturnModal({
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [selfDisposeRows, setSelfDisposeRows] = useState<SelfDisposeRow[]>([]);
+  const [showSelfDispose, setShowSelfDispose] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -3699,8 +3720,10 @@ function MaterialReturnModal({
 
   const save = async () => {
     const active = rows.filter((r) => Number(r.returnQty) > 0);
-    if (active.length === 0) {
-      notify('Enter a leftover quantity for at least one item.', 'error');
+    const activeSelf = selfDisposeRows.filter((r) => r.name.trim() || Number(r.quantity) > 0);
+
+    if (active.length === 0 && activeSelf.length === 0) {
+      notify('Enter a leftover quantity for at least one item, or add a replaced/disposed material.', 'error');
       return;
     }
     // Guard: never log more than the remaining (released − already logged) per item
@@ -3708,6 +3731,10 @@ function MaterialReturnModal({
     if (overLimitItem) {
       notify(`Qty for "${overLimitItem.name}" exceeds the remaining ${overLimitItem.remaining} ${overLimitItem.unit}.`, 'error');
       return;
+    }
+    for (const r of activeSelf) {
+      if (!r.name.trim()) { notify('Enter the material name for every replaced/disposed item.', 'error'); return; }
+      if (!(Number(r.quantity) > 0)) { notify(`Enter a valid quantity for "${r.name.trim()}".`, 'error'); return; }
     }
 
     setSaving(true);
@@ -3752,6 +3779,21 @@ function MaterialReturnModal({
       const parts: string[] = [];
       if (restocked > 0) parts.push(`${restocked} item(s) returned to inventory`);
       if (forDisposal > 0) parts.push(`${forDisposal} item(s) sent to the Inventory Officer for disposal`);
+
+      // Self-disposed / replaced items (no MRF link)
+      for (const item of activeSelf) {
+        await resourceService.create('waste-disposals', {
+          job_order_ref: jobOrderRef,
+          material_name: item.name.trim(),
+          material_sku: '',
+          quantity: Number(item.quantity),
+          unit: item.unit.trim(),
+          condition: item.condition,
+          remarks: item.remarks.trim(),
+        });
+      }
+      if (activeSelf.length > 0) parts.push(`${activeSelf.length} replaced/disposed item(s) logged`);
+
       notify(parts.join(', ') + '.');
 
       await onDone();
@@ -3918,11 +3960,80 @@ function MaterialReturnModal({
           })}
         </div>
       )}
+      {/* ── Replaced / Disposed materials (no MRF link) ── */}
+      <div className="self-dispose-section">
+        <button
+          type="button"
+          className="self-dispose-toggle"
+          onClick={() => {
+            setShowSelfDispose((v) => !v);
+            if (!showSelfDispose && selfDisposeRows.length === 0) setSelfDisposeRows([newSelfDisposeRow()]);
+          }}
+        >
+          {showSelfDispose ? '▾' : '▸'} Log Replaced / Disposed Materials
+          <span className="address-optional"> (materials you removed that weren't from MRF stock)</span>
+        </button>
+        {showSelfDispose && (
+          <div className="self-dispose-inline">
+            <div className="self-dispose-list" style={{ marginTop: 10 }}>
+              {selfDisposeRows.map((r, idx) => (
+                <div className="self-dispose-card" key={r.key}>
+                  <div className="self-dispose-card-head">
+                    <span className="self-dispose-num">Item {idx + 1}</span>
+                    {selfDisposeRows.length > 1 && (
+                      <button type="button" className="mrf-item-remove" aria-label="Remove"
+                        onClick={() => setSelfDisposeRows((prev) => prev.filter((x) => x.key !== r.key))}>✕</button>
+                    )}
+                  </div>
+                  <div className="self-dispose-fields">
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label>Material Name</label>
+                      <input value={r.name} placeholder="e.g. Gate valve 2in, PVC coupling"
+                        onChange={(e) => setSelfDisposeRows((prev) => prev.map((x) => x.key === r.key ? { ...x, name: e.target.value } : x))} />
+                    </div>
+                    <div className="self-dispose-qty-row">
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label>Quantity</label>
+                        <input type="number" min="0.01" step="any" placeholder="0" value={r.quantity}
+                          onChange={(e) => setSelfDisposeRows((prev) => prev.map((x) => x.key === r.key ? { ...x, quantity: e.target.value } : x))} />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label>Unit <span className="address-optional">(optional)</span></label>
+                        <input placeholder="pcs / m / kg" maxLength={12} value={r.unit}
+                          onChange={(e) => setSelfDisposeRows((prev) => prev.map((x) => x.key === r.key ? { ...x, unit: e.target.value } : x))} />
+                      </div>
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label>Condition</label>
+                      <div className="return-quality-toggle">
+                        {qualityOptions.map((opt) => (
+                          <button key={opt.value} type="button"
+                            className={`return-quality-btn${r.condition === opt.value ? ` ${opt.cls}` : ''}`}
+                            onClick={() => setSelfDisposeRows((prev) => prev.map((x) => x.key === r.key ? { ...x, condition: opt.value } : x))}>
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label>Remarks <span className="address-optional">(optional)</span></label>
+                      <input placeholder="e.g. corroded, broken on removal" maxLength={500} value={r.remarks}
+                        onChange={(e) => setSelfDisposeRows((prev) => prev.map((x) => x.key === r.key ? { ...x, remarks: e.target.value } : x))} />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="btn-action mrf-item-add" style={{ marginTop: 8 }}
+              onClick={() => setSelfDisposeRows((prev) => [...prev, newSelfDisposeRow()])}>
+              + Add another material
+            </button>
+          </div>
+        )}
+      </div>
     </Modal>
   );
 }
-
-/* --------------------------------------------------------- Waste management */
 /**
  * Leftover materials that are Not in Good Condition. The team leader reports
  * them on Log Leftovers → the Inventory Officer disposes them with photo proof

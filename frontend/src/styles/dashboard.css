@@ -4313,6 +4313,27 @@ input:checked + .slider:before {
 }
 
 
+/* ============================================= Log Replaced / Disposed Materials form */
+.self-dispose-list { display: flex; flex-direction: column; gap: 12px; }
+.self-dispose-card { border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-soft); overflow: hidden; }
+.self-dispose-card-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px 8px; border-bottom: 1px solid var(--line); }
+.self-dispose-num { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.self-dispose-fields { display: grid; gap: 14px; padding: 14px 16px 16px; }
+.self-dispose-qty-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.self-dispose-section { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 16px; }
+.self-dispose-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue);
+  padding: 0;
+  text-align: left;
+}
+.self-dispose-toggle:hover { text-decoration: underline; }
+.self-dispose-inline { margin-top: 4px; }
+
 /* ====================================================== Log Leftover Materials modal */
 
 .return-materials-list {

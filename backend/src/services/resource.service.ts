@@ -998,25 +998,37 @@ async function prepareWasteCreate(user: PublicUser, values: Row): Promise<void> 
   const quantity = Number(values.quantity);
   if (!Number.isFinite(quantity) || quantity <= 0) throw badRequest('Quantity must be greater than zero.');
 
-  // The material must have been released to this job order.
+  // The material must have been released to this job order — unless the team
+  // leader is reporting a non-inventory item they replaced/disposed themselves
+  // (no SKU). Self-disposed items skip the release check entirely.
   const sku = String(values.material_sku ?? '').trim();
-  const released = (await repo.findRowsBy('material_requests', 'job_order_ref', String(jobOrder.ref_code)))
-    .filter((r) => String(r.status) === 'released' && !r.archived)
-    .flatMap((r) => mrfItems(r).map((item) => ({ ...item, mrfId: String(r.id) })))
-    .filter((item) => item.material_sku === sku);
-  if (!sku || released.length === 0) {
-    throw badRequest(`${sku || 'This material'} was not released to ${jobOrder.ref_code}.`);
+  if (sku) {
+    const released = (await repo.findRowsBy('material_requests', 'job_order_ref', String(jobOrder.ref_code)))
+      .filter((r) => String(r.status) === 'released' && !r.archived)
+      .flatMap((r) => mrfItems(r).map((item) => ({ ...item, mrfId: String(r.id) })))
+      .filter((item) => item.material_sku === sku);
+    if (released.length === 0) {
+      throw badRequest(`${sku} was not released to ${jobOrder.ref_code}.`);
+    }
+    const releasedQty = released.reduce((sum, item) => sum + item.quantity, 0);
+    if (quantity > releasedQty) {
+      throw badRequest(`Only ${releasedQty} ${released[0].unit} of ${sku} was released to ${jobOrder.ref_code}.`);
+    }
+    values.mrf_id = String(values.mrf_id ?? '').trim() || released[0].mrfId;
+    values.unit = String(values.unit ?? '').trim() || released[0].unit;
+  } else {
+    // Self-disposed: no inventory link, no MRF reference.
+    values.mrf_id = '';
+    values.unit = String(values.unit ?? '').trim();
   }
-  const releasedQty = released.reduce((sum, item) => sum + item.quantity, 0);
-  if (quantity > releasedQty) {
-    throw badRequest(`Only ${releasedQty} ${released[0].unit} of ${sku} was released to ${jobOrder.ref_code}.`);
-  }
+
+  const materialName = String(values.material_name ?? '').trim();
+  if (!materialName) throw badRequest('Enter the material name.');
 
   const condition = String(values.condition ?? 'damaged').toLowerCase();
   values.job_order_ref = jobOrder.ref_code;
   values.material_sku = sku;
-  values.mrf_id = String(values.mrf_id ?? '').trim() || released[0].mrfId;
-  values.unit = String(values.unit ?? '').trim() || released[0].unit;
+  values.material_name = materialName;
   values.quantity = quantity;
   values.condition = WASTE_CONDITIONS.includes(condition) ? condition : 'damaged';
   values.remarks = String(values.remarks ?? '').trim().slice(0, 500);
