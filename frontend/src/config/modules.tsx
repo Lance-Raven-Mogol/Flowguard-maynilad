@@ -1860,12 +1860,13 @@ function ChargesEditor({
 
   const renderLine = (d: ChargeDraft) => {
     const mat = d.kind === 'material' ? materialOf(d.sku) ?? unpricedOf(d.sku) : undefined;
-    const perUnit = d.kind === 'nonstock' || d.kind === 'labor';
     return (
       <div className="charge-line" key={d.key}>
+
+        {/* pill */}
         <span className={`charge-pill is-${d.kind}`}>{CHARGE_KIND_LABEL[d.kind]}</span>
 
-        {/* ── Col 1: description / picker ── */}
+        {/* description / picker */}
         <div className="charge-item">
           {d.kind === 'material' ? (
             <InventoryPicker
@@ -1876,43 +1877,32 @@ function ChargesEditor({
                 ? `${money(m.unit_price)} / ${String(m.unit ?? 'unit')}`
                 : 'no unit price'}
             />
-          ) : perUnit ? (
-            <input
-              value={d.description}
-              aria-label={d.kind === 'labor' ? 'Work description' : 'Non-stock item'}
-              placeholder={d.kind === 'labor' ? 'e.g. MSA 1A1 Installation' : 'e.g. Cement, gravel, sand'}
-              onChange={(e) => update(d.key, { description: e.target.value })}
-            />
           ) : (
             <input
               value={d.description}
               aria-label="Description"
-              placeholder="e.g. Excavation permit"
+              placeholder={
+                d.kind === 'labor' ? 'e.g. MSA 1A1 Installation'
+                : d.kind === 'nonstock' ? 'e.g. Cement, gravel, sand'
+                : 'e.g. Excavation permit'
+              }
               onChange={(e) => update(d.key, { description: e.target.value })}
             />
           )}
-          {mat && materialOf(d.sku) && (
-            <small className="charge-hint">
-              {fifoHint(planOf(d), String(mat.unit ?? 'unit'), mat.unit_price)}
-              {' · '}
-              <button type="button" className="charge-batches-link" onClick={() => setBatchTarget(mat)}>
-                View batches
-              </button>
+          {mat && (
+            <small className={materialOf(d.sku) ? 'charge-hint' : 'charge-hint is-warn'}>
+              {materialOf(d.sku)
+                ? <><>{fifoHint(planOf(d), String(mat.unit ?? 'unit'), mat.unit_price)}</> · <button type="button" className="charge-batches-link" onClick={() => setBatchTarget(mat)}>View batches</button></>
+                : 'No unit price — counts as ₱0.00'}
             </small>
-          )}
-          {mat && !materialOf(d.sku) && (
-            <small className="charge-hint is-warn">No unit price — counts as ₱0.00</small>
           )}
         </div>
 
-        {/* ── Col 2: qty (material + nonstock only) ── */}
+        {/* qty / UM */}
         {d.kind === 'material' ? (
           <div className="charge-qty-field">
             <input
-              type="number"
-              min={1}
-              step={1}
-              aria-label="Quantity"
+              type="number" min={1} step={1} aria-label="Quantity"
               value={d.quantity}
               onChange={(e) => update(d.key, { quantity: e.target.value })}
             />
@@ -1921,89 +1911,58 @@ function ChargesEditor({
         ) : d.kind === 'nonstock' ? (
           <div className="charge-qty-field">
             <input
-              type="text"
-              inputMode="decimal"
-              aria-label="Quantity"
+              type="text" inputMode="decimal" aria-label="Quantity"
               value={d.quantity}
               onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { quantity: e.target.value }); }}
             />
-            <span>{d.unit.trim() || 'qty'}</span>
+            <input
+              className="charge-um-short" aria-label="UM" placeholder="UM" maxLength={8}
+              value={d.unit}
+              onChange={(e) => update(d.key, { unit: e.target.value })}
+            />
           </div>
         ) : d.kind === 'labor' ? (
-          /* UM input sits in the qty column for labor */
-          <div className="charge-um-field">
-            <input
-              value={d.unit}
-              aria-label="UM (unit of measure)"
-              placeholder="UM (EA, LM)"
-              maxLength={20}
-              onChange={(e) => update(d.key, { unit: e.target.value })}
-            />
-          </div>
+          <input
+            className="charge-um-short" aria-label="UM" placeholder="UM (EA, LM)" maxLength={8}
+            value={d.unit}
+            onChange={(e) => update(d.key, { unit: e.target.value })}
+          />
         ) : (
-          <div className="charge-qty-placeholder" />
+          <span />
         )}
 
-        {/* ── Col 3: unit price / amount ── */}
-        {d.kind === 'nonstock' ? (
-          <div className="charge-nonstock-price">
-            <input
-              value={d.unit}
-              aria-label="UM"
-              placeholder="UM (PC/S)"
-              maxLength={20}
-              className="charge-um-inline"
-              onChange={(e) => update(d.key, { unit: e.target.value })}
-            />
-            <div className="charge-peso-field">
-              <span>₱</span>
-              <input
-                type="text"
-                inputMode="decimal"
-                aria-label="Unit cost"
-                placeholder="unit cost"
-                value={d.unitPrice}
-                onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { unitPrice: e.target.value }); }}
-              />
-            </div>
-          </div>
-        ) : perUnit ? (
-          /* labor: flat rate price */
-          <div className="charge-peso-field">
-            <span>₱</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              aria-label="Amount"
-              placeholder="0.00"
-              value={d.unitPrice}
-              onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { unitPrice: e.target.value }); }}
-            />
-          </div>
+        {/* unit price / amount */}
+        {d.kind === 'material' ? (
+          <span className="charge-auto-price">{mat && materialOf(d.sku) ? 'FIFO' : '—'}</span>
         ) : (
           <div className="charge-peso-field">
             <span>₱</span>
             <input
-              type="text"
-              inputMode="decimal"
-              aria-label="Amount"
+              type="text" inputMode="decimal"
+              aria-label={d.kind === 'fee' ? 'Amount' : 'Unit price'}
               placeholder="0.00"
-              value={d.amount}
-              onChange={(e) => { if (isDecimalInput(e.target.value)) update(d.key, { amount: e.target.value }); }}
+              value={d.kind === 'fee' ? d.amount : d.unitPrice}
+              onChange={(e) => {
+                if (!isDecimalInput(e.target.value)) return;
+                d.kind === 'fee'
+                  ? update(d.key, { amount: e.target.value })
+                  : update(d.key, { unitPrice: e.target.value });
+              }}
             />
           </div>
         )}
 
+        {/* subtotal */}
         <strong className="charge-amount">{money(lineAmount(d))}</strong>
+
+        {/* remove */}
         <button
           type="button"
           className="charge-remove"
           aria-label="Remove line"
           title="Remove line"
           onClick={() => onDrafts(drafts.filter((x) => x.key !== d.key))}
-        >
-          ✕
-        </button>
+        >✕</button>
       </div>
     );
   };
