@@ -2839,17 +2839,21 @@ td strong {
 .jo-mrf-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   margin-top: 8px;
 }
 
+/* Each MRF card: 2-row layout
+   Row 1: ref code + type badge  |  status pill (pushed right)
+   Row 2: material names + SKUs
+   Row 3: item count · requester name */
 .jo-mrf-row {
   display: grid;
-  grid-template-columns: 130px 1fr 80px minmax(90px, 1fr) 90px;
-  align-items: center;
-  gap: 10px 14px;
-  padding: 10px 14px;
-  border-radius: 10px;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto auto;
+  gap: 6px 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
   background: var(--surface, #fff);
   border: 1px solid var(--border, #e2e8f0);
   font-size: 13px;
@@ -2858,18 +2862,20 @@ td strong {
 
 .jo-mrf-row:hover { background: #f7f9fc; }
 
-/* Ref + type badge */
+/* Row 1 left: ref + badge */
 .jo-mrf-ref {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
+  grid-column: 1;
+  grid-row: 1;
 }
 
 .jo-mrf-ref-code {
   font-weight: 700;
   color: var(--blue, #2f6bff);
-  font-size: 12px;
+  font-size: 12.5px;
   letter-spacing: 0.02em;
   font-family: monospace;
 }
@@ -2879,65 +2885,18 @@ td strong {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #eef2ff;
   color: #4361c2;
   border: 1px solid #c7d4f7;
 }
 
-/* Material name + SKU chip */
-.jo-mrf-info {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.jo-mrf-name {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 600;
-  color: var(--text, #1a2233);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 280px;
-}
-
-.jo-mrf-sku {
-  font-size: 11px;
-  font-weight: 600;
-  font-family: monospace;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: #f0f4f8;
-  color: #6177a0;
-  border: 1px solid #dde4ed;
-  white-space: nowrap;
-}
-
-/* Quantity column */
-.jo-mrf-qty {
-  font-weight: 600;
-  color: var(--text-secondary, #374151);
-  white-space: nowrap;
-}
-
-/* Requester */
-.jo-mrf-requester {
-  color: var(--muted, #6e7c91);
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Status pill */
+/* Row 1 right: status pill */
 .jo-mrf-status {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2945,7 +2904,7 @@ td strong {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: 999px;
   white-space: nowrap;
 }
@@ -2955,10 +2914,53 @@ td strong {
 .jo-mrf-status.mrf-status--rejected { background: #fef2f2; color: #9b1c1c; border: 1px solid #f5bcbc; }
 .jo-mrf-status.mrf-status--verified { background: #eaf1ff; color: #1f55e0; border: 1px solid #c3d5ff; }
 
-/* Action buttons wrapper below the list */
-.jo-mrf-actions {
-  margin-top: 18px;
+/* Row 2: material names (spans full width) */
+.jo-mrf-info {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--line, #edf0f5);
 }
+
+.jo-mrf-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text, #1a2233);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.jo-mrf-sku {
+  font-size: 11px;
+  font-weight: 600;
+  font-family: monospace;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #f0f4f8;
+  color: #6177a0;
+  border: 1px solid #dde4ed;
+  white-space: nowrap;
+}
+
+/* Row 3: qty · requester (spans full width, muted footer) */
+.jo-mrf-qty,
+.jo-mrf-requester {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  font-size: 12px;
+  color: var(--muted, #6e7c91);
+}
+
+/* Show qty · requester on one line */
+.jo-mrf-row .jo-mrf-qty { display: inline; }
+.jo-mrf-row .jo-mrf-requester { display: inline; margin-left: 6px; }
+.jo-mrf-row .jo-mrf-requester::before { content: '·'; margin-right: 6px; color: var(--muted); }
 
 /* Materials button in the job orders table action column */
 .btn-action.btn-materials {
@@ -3024,17 +3026,13 @@ td strong {
 .jo-mrf-modal-status.status-pill--completed   { background: #eef2ff; color: #3b4faa; border-color: #b0bdf5; }
 .jo-mrf-modal-status.status-pill--cancelled   { background: #fef2f2; color: #9b1c1c; border-color: #f5bcbc; }
 
-/* Responsive: stack columns on small screens */
+/* Action buttons wrapper below the list */
+.jo-mrf-actions { margin-top: 18px; }
+
+/* Responsive: on small screens the layout stays the same (it's already 2-col) */
 @media (max-width: 640px) {
-  .jo-mrf-row {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto auto;
-  }
-  .jo-mrf-ref    { grid-column: 1 / -1; }
-  .jo-mrf-info   { grid-column: 1 / -1; }
-  .jo-mrf-qty    { grid-column: 1; }
-  .jo-mrf-status { grid-column: 2; justify-self: end; }
-  .jo-mrf-requester { grid-column: 1 / -1; }
+  .jo-mrf-row { padding: 12px 14px; }
+  .jo-mrf-modal-joname { max-width: 220px; }
 }
 
 /* Checkbox list — team-member picker in the job-order assignment form. */
