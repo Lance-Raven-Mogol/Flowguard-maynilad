@@ -11,7 +11,7 @@ import { authService } from './services/auth.service.js';
 // up. Uses RENDER_EXTERNAL_URL (set by Render) and falls back to the deployed
 // service URL in production; in local dev the ping is skipped.
 // ---------------------------------------------------------------------------
-const RENDER_URL = 'https://flowguard-maynilad-xm36.onrender.com';
+const RENDER_URL = 'https://flowguard-maynilad-44zk.onrender.com';
 const PING_BASE = process.env.RENDER_EXTERNAL_URL || (env.isProduction ? RENDER_URL : '');
 const PING_URL = PING_BASE ? `${PING_BASE.replace(/\/$/, '')}/api/health` : null;
 const PING_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
