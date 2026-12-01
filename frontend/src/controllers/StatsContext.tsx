@@ -273,7 +273,7 @@ const paymentTone = (status: unknown): Alert['tone'] => {
 const isMrf = (r: EntityRow) => (String(r.request_type ?? '').trim() || 'mrf') === 'mrf';
 /** MRF workflow step names (Inventory verifies → GM approves → Inventory releases). */
 const MRF_STEP_LABEL: Record<string, string> = {
-  pending: 'For Verification',
+  pending: 'Verification',
   verified: 'Stock verified, for GM approval',
   approved: 'Approved, for release',
   released: 'Released',

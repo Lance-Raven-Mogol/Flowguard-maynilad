@@ -1281,6 +1281,7 @@ td strong {
 
 /* ─── Shared single-row cell behaviour for the three dense operational tables ─ */
 .incidents-table td,
+.requests-table td,
 .job-orders-table td,
 .inventory-materials-table td,
 .waste-table td {
@@ -1293,6 +1294,7 @@ td strong {
 }
 
 .incidents-table td > *:not(.action-group),
+.requests-table td > *:not(.action-group),
 .job-orders-table td > *:not(.action-group),
 .inventory-materials-table td > *:not(.action-group),
 .waste-table td > *:not(.action-group) {
@@ -6553,6 +6555,27 @@ input:checked + .slider:before {
 }
 
 /* ------------------------------------------- MRF: items table + review modal */
+
+/* Requests table: fixed columns + sideways scroll, like the other dense tables. */
+.requests-table table { table-layout: fixed; min-width: 1240px; }
+.requests-table th:nth-child(1) { width: 100px; } /* Ref */
+.requests-table th:nth-child(2) { width: 90px;  } /* Type */
+.requests-table th:nth-child(3) { width: 240px; } /* Item */
+.requests-table th:nth-child(4) { width: 80px;  } /* Qty */
+.requests-table th:nth-child(5) { width: 110px; } /* Stock */
+.requests-table th:nth-child(6) { width: 120px; } /* Details */
+.requests-table th:nth-child(7) { width: 150px; } /* Requested By */
+.requests-table th:nth-child(8) { width: 120px; } /* Status */
+.requests-table th:last-child  { width: 240px; } /* Actions */
+
+/* Requests table: View + workflow button share the top row (2 columns);
+   Archive sits below, spanning exactly the width the two above occupy. */
+.requests-table .req-actions { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.requests-table .req-actions-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.requests-table .req-actions .btn-action { width: 100%; }
+.requests-table .req-actions select.btn-action { width: 100%; }
+.requests-table .req-actions .req-actions-top > * { min-width: 0; }
+
 .mrf-items-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);

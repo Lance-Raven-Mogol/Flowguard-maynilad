@@ -47,7 +47,7 @@ const workflowStatusLabel = (v: unknown): string => String(v ?? '').toLowerCase(
 /* MRF workflow: Team Leader files → Inventory Officer verifies stock → General
  * Manager approves → Inventory Officer releases. Either reviewer can reject. */
 const MRF_STATUS_LABEL: Record<string, string> = {
-  pending: 'For Verification',
+  pending: 'Verification',
   verified: 'For GM Approval',
   approved: 'For Release',
   released: 'Released',
@@ -6312,6 +6312,7 @@ export function RequestsModule({ filter, title }: ModuleProps & { title?: string
       title={title ?? 'Requests'}
       createLabel="New Request"
       columns={columns}
+      tableClassName="requests-table"
       fields={[]}
       canWrite={canWrite}
       filter={filter}
@@ -6326,8 +6327,9 @@ export function RequestsModule({ filter, title }: ModuleProps & { title?: string
       actions={(c) => {
         const t = String(c.row.request_type ?? 'mrf');
         return (
-          <>
-            <ViewAction title={`Request ${c.row.ref_code}`} wide>
+          <div className="req-actions">
+            <div className="req-actions-top">
+              <ViewAction title={`Request ${c.row.ref_code}`} wide>
               <dl className="detail-list">
                 <DetailRow label="Reference">{String(c.row.ref_code ?? '')}</DetailRow>
                 <DetailRow label="Type">
@@ -6375,14 +6377,13 @@ export function RequestsModule({ filter, title }: ModuleProps & { title?: string
               )}
             </ViewAction>
             {canWrite && (
-              <>
-                {isMrfRow(c.row)
-                  ? <MrfWorkflowActions c={c} />
-                  : <RequestStatusActions c={c} canApprove={canApprove} canRelease={canRelease} />}
-                <ArchiveBtn c={c} />
-              </>
+              isMrfRow(c.row)
+                ? <MrfWorkflowActions c={c} />
+                : <RequestStatusActions c={c} canApprove={canApprove} canRelease={canRelease} />
             )}
-          </>
+            </div>
+            {canWrite && <ArchiveBtn c={c} />}
+          </div>
         );
       }}
     />

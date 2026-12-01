@@ -837,7 +837,7 @@ const MRF_TRANSITIONS: Array<{ from: string; to: string; roles: Role[]; denied: 
 ];
 
 const MRF_STATUS_LABEL: Record<string, string> = {
-  pending: 'For Verification',
+  pending: 'Verification',
   verified: 'For GM Approval',
   approved: 'For Release',
   released: 'Released',
