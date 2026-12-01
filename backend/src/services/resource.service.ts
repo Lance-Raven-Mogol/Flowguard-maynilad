@@ -1596,6 +1596,12 @@ export const resourceService = {
       throw forbidden('You do not have permission to update this record.');
     }
 
+    // Requests (MRF / general / purchase): only the General Manager and the
+    // Inventory Officer can archive or restore them.
+    if (entity === 'material-requests' && 'archived' in body && !['general-manager', 'inventory-officer'].includes(user.role)) {
+      throw forbidden('Only the General Manager or the Inventory Officer can archive requests.');
+    }
+
     const values = sanitize(def, body);
     if (entity === 'incidents' && user.role === 'customer') {
       const incident = await repo.getRowById(def.table, id);

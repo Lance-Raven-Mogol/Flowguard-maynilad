@@ -6382,7 +6382,7 @@ export function RequestsModule({ filter, title }: ModuleProps & { title?: string
                 : <RequestStatusActions c={c} canApprove={canApprove} canRelease={canRelease} />
             )}
             </div>
-            {canWrite && <ArchiveBtn c={c} />}
+            {(role === 'general-manager' || role === 'inventory-officer') && <ArchiveBtn c={c} />}
           </div>
         );
       }}
