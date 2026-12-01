@@ -2504,9 +2504,13 @@ function IssueBillInline({
   );
   const selectedProfiles = profiles.filter((p) => profileIds.includes(String(p.id)));
   const applySenior = customer?.isSenior === true && (seniorChoice ?? true);
-  // The Cost Breakdown total: the price plus Commercial's Application / Guarantee Fees.
-  const baseAmount = round2((Number(itemized ? incident.estimated_cost : amount) || 0)
-    + (Number(fees.application) || 0) + (Number(fees.guarantee) || 0));
+  // The Total Amount Due = the Cost Breakdown's Grand Total: for itemized
+  // complaints the price with 12% VAT on each cost line, plus the Application
+  // Fee and Guarantee Deposit (no VAT on those). A price typed by hand is
+  // billed as typed, without VAT.
+  const baseAmount = itemized
+    ? linesTotal(costBreakdownLines(chargeLines(incident), fees))
+    : round2((Number(amount) || 0) + (Number(fees.application) || 0) + (Number(fees.guarantee) || 0));
 
   const submit = async () => {
     if (noCharge) {
@@ -7687,9 +7691,13 @@ function BillingControls({
 
   const applySenior = customer?.isSenior === true && (seniorChoice ?? true);
   const itemizedWork = Boolean(selectedWork && chargeLines(selectedWork.incident).length);
-  // The Cost Breakdown total: the price plus Commercial's Application / Guarantee Fees.
-  const baseAmount = round2((Number(itemizedWork ? selectedWork?.incident.estimated_cost : amount) || 0)
-    + (Number(fees.application) || 0) + (Number(fees.guarantee) || 0));
+  // The Total Amount Due = the Cost Breakdown's Grand Total: for itemized
+  // incidents the price with 12% VAT on each cost line, plus the Application
+  // Fee and Guarantee Deposit (no VAT on those). A price typed by hand is
+  // billed as typed, without VAT.
+  const baseAmount = itemizedWork
+    ? linesTotal(costBreakdownLines(chargeLines(selectedWork!.incident), fees))
+    : round2((Number(amount) || 0) + (Number(fees.application) || 0) + (Number(fees.guarantee) || 0));
 
   const selectWork = (key: string) => {
     setWorkKey(key);
