@@ -47,7 +47,7 @@ const workflowStatusLabel = (v: unknown): string => String(v ?? '').toLowerCase(
 /* MRF workflow: Team Leader files → Inventory Officer verifies stock → General
  * Manager approves → Inventory Officer releases. Either reviewer can reject. */
 const MRF_STATUS_LABEL: Record<string, string> = {
-  pending: 'For Stock Verification',
+  pending: 'For Verification',
   verified: 'For GM Approval',
   approved: 'For Release',
   released: 'Released',
