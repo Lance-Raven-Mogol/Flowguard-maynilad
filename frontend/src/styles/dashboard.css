@@ -1624,7 +1624,7 @@ td strong {
 /* Incidents use the same stable, single-line table rhythm as Inventory and JOs. */
 .incidents-table table {
   table-layout: fixed;
-  min-width: 1440px; /* wider than the panel ? the table scrolls sideways instead of cutting cells */
+  min-width: 1620px; /* wider than the panel ? the table scrolls sideways instead of cutting cells */
 }
 
 .incidents-table th:nth-child(1) { width: 110px; } /* Ref */
@@ -1635,6 +1635,7 @@ td strong {
 .incidents-table th:nth-child(6) { width: 190px; } /* Location */
 .incidents-table th:nth-child(7) { width: 120px; } /* Urgency */
 .incidents-table th:nth-child(8) { width: 140px; } /* Status */
+.incidents-table th:nth-child(9) { width: 180px; } /* Date Filed */
 .incidents-table th:last-child   { width: 240px; } /* Actions */
 
 /* Waste Management: same single-line rhythm and action buttons as Incidents. */

@@ -1,7 +1,7 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-15**. Tapos na ang #5 at #2.
+Huling update: **2026-12-15**. Tapos na ang #5, #2, at #4.
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
@@ -10,7 +10,7 @@ Huling update: **2026-12-15**. Tapos na ang #5 at #2.
 | 1 | Bagong account: "New connection" lang, complaints pag registered na | ⬜ | Madali |
 | 2 | "Walk-in" na option sa payment | ✅ | — |
 | 3 | Partial payment | ⬜ | Mabigat |
-| 4 | Date **at time** ng pag-file ng complaint | 🟡 | Madali |
+| 4 | Date **at time** ng pag-file ng complaint | ✅ | — |
 | 5 | Commercial makikita ang availability ng contractor (New connection) | ✅ | — |
 | 6 | Materials ni ZS = materials ng request, puwede mag-add ng non-stock | ✅ | — |
 | 7 | Alisin ang verification ni Inventory sa material request | ⬜ | Katamtaman |
@@ -21,13 +21,13 @@ Huling update: **2026-12-15**. Tapos na ang #5 at #2.
 
 ## Buod
 
-- **Tapos na:** #2, #5, at #6. Gumagana na ang mga ito, kailangan lang i-test sa demo.
-- **Madaling gawin (mabilis matapos):** #9, #4, #1
+- **Tapos na:** #2, #4, #5, at #6. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Madaling gawin (mabilis matapos):** #9, #1
 - **Katamtaman:** #7, #8, #10
 - **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
 - **Kailangan munang desisyunan bago gawin:** #8 (may exception ba kapag kulang talaga ang materials), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
 
-**Mungkahing pagkakasunod:** 9 → 4 → 1 → 7 → 8 → 10 → 3 → 11
+**Mungkahing pagkakasunod:** 9 → 1 → 7 → 8 → 10 → 3 → 11
 
 ---
 
@@ -78,14 +78,15 @@ Huling update: **2026-12-15**. Tapos na ang #5 at #2.
 - [ ] Ipakita sa Transaction History ang bawat hulog
 - [ ] Desisyon: ma-g-generate ba ang CAN o maresolve ba ang complaint kahit partial pa lang ang bayad?
 
-## 4. 🟡 Date at time ng pag-file ng complaint
+## 4. ✅ Date at time ng pag-file ng complaint
 
-**Meron na:**
-- May **"Filed On"** sa complaint details, pero **petsa lang, walang oras** (`dateShort`, `modules.tsx:2337`).
+**Ginawa:**
+- Ang **"Filed On"** sa complaint details ay may **petsa at oras** na, hal. "Dec 15, 2026, 2:35 PM" (`dateTimeText`, `frontend/src/config/modules.tsx`).
+- May bagong column na **Date Filed** (petsa at oras) sa table ng complaints, pagkatapos ng Status (`IncidentsModule`). Makikita ito ng lahat ng role na may complaints table: Customer, GM, Commercial, Technical, at Zone Specialist.
+- Inayos ang lapad ng table para magkasya ang bagong column (`.incidents-table`, `frontend/src/styles/dashboard.css`).
 
-**Kulang:**
-- [ ] Ipakita ang date **at time**. May `dateTimeText` na (`modules.tsx:4058`), gamitin lang.
-- [ ] Column na **Date Filed** sa table ng complaints
+**Puwedeng idagdag pa (optional):**
+- [ ] I-test sa demo: mag-file ng complaint, tapos tingnan ang Date Filed sa table at ang Filed On sa details
 
 ## 5. ✅ Commercial titingnan ang availability ng contractor (New connection)
 - Sa New connection, titingnan muna ni **Commercial** kung **available** ang contractor, o i-a-assign muna ang contractor bago gawin.

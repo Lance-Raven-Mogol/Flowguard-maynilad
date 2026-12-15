@@ -102,6 +102,13 @@ const dateShort = (v: unknown): string => {
   const d = new Date(String(v));
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('en-GB');
 };
+/** Date and time, e.g. "Dec 15, 2026, 2:35 PM". */
+const dateTimeText = (v: unknown): string => {
+  const when = v ? new Date(String(v)) : null;
+  return when && !Number.isNaN(when.getTime())
+    ? when.toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })
+    : '—';
+};
 const jobScheduleText = (row: EntityRow): string => {
   if (!row.scheduled_date) return '—';
   const period = String(row.schedule_period ?? 'AM');
@@ -2334,7 +2341,7 @@ function IncidentDetail({ row, hideRemarks = false }: { row: EntityRow; hideRema
             {row.bill_to_serial_number ? ` (${String(row.bill_to_serial_number)})` : ''}
           </DetailRow>
         )}
-        <DetailRow label="Filed On">{dateShort(row.created_at)}</DetailRow>
+        <DetailRow label="Filed On">{dateTimeText(row.created_at)}</DetailRow>
         {hasEstimate && <DetailRow label="Price">{money(chargeLines(row).length > 0 ? linesTotal(chargeLines(row)) : row.estimated_cost)}</DetailRow>}
         {bill && <DetailRow label="Amount Billed">{money(bill.amount)}</DetailRow>}
         {row.billable === false && <DetailRow label="Charge">{noChargeLabel}</DetailRow>}
@@ -3236,6 +3243,7 @@ export function IncidentsModule({ filter, mine = false, title }: ModuleProps & {
     { header: 'Location', cell: (r) => String(r.location ?? '—') },
     { header: 'Urgency', cell: (r) => r.urgency ? badgeCell(titleCase(r.urgency), String(r.urgency) as BadgeTone) : { text: '—' } },
     { header: 'Status', cell: (r) => ({ ...statusCell(r.status), text: incidentStatusLabel(r.status) }) },
+    { header: 'Date Filed', cell: (r) => dateTimeText(r.created_at) },
   ];
 
   const fields: ModuleField[] = [
@@ -4055,12 +4063,6 @@ const DISPOSAL_METHODS = [
   'Kept in the warehouse scrap area',
   'Other',
 ];
-const dateTimeText = (v: unknown): string => {
-  const when = v ? new Date(String(v)) : null;
-  return when && !Number.isNaN(when.getTime())
-    ? when.toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })
-    : '—';
-};
 
 function WasteDetail({ row }: { row: EntityRow }) {
   const status = String(row.status ?? '');
