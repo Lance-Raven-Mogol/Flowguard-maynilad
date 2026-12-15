@@ -5,7 +5,8 @@
  * overview and settings are fully data-driven components.
  */
 import type { ReactNode } from 'react';
-import type { Role } from '../models/types';
+import type { Role, User } from '../models/types';
+import { isApplicantCustomer } from './customerAccess';
 import { FaqAccordion, PanelHead } from '../views/components/panels';
 import { DashboardOverview } from '../views/dashboard/DashboardOverview';
 import { AccountSettings } from '../views/dashboard/AccountSettings';
@@ -99,6 +100,21 @@ const paymentOptionsView: ViewDef = {
   render: () => <PaymentOptionsModule />,
 };
 
+/**
+ * The role's views for this user. A customer without a CAN can only apply for a
+ * New connection, so their "Complaints" page becomes "New Connection" (#1).
+ */
+export function roleConfigFor(user: Pick<User, 'role' | 'accountNumber'>): RoleConfig {
+  const config = ROLE_CONFIG[user.role];
+  if (!isApplicantCustomer(user)) return config;
+  return {
+    ...config,
+    searchPlaceholder: 'Search your application or advisories',
+    views: config.views.map((view) =>
+      view.id === 'complaints' ? { ...view, label: 'New Connection', icon: 'plug' } : view),
+  };
+}
+
 export const ROLE_CONFIG: Record<Role, RoleConfig> = {
   // ---------------------------------------------------------------- CUSTOMER
   customer: {
@@ -126,6 +142,7 @@ export const ROLE_CONFIG: Record<Role, RoleConfig> = {
       },
       faqView('help', 'Help Center', 'circle-help', 'Help & Support Center', [
         { q: 'How do I file a complaint?', a: "Go to 'Complaints' and click 'File Complaint'. Describe the concern, set the location and urgency, then submit. A zone specialist will be notified to verify it." },
+        { q: 'Why can I only apply for a New connection?', a: "A new account is not yet a registered customer. Apply for a New connection first. Once its Application Fee is paid, the Commercial Department gives you a Customer Account Number (CAN), and every other concern and your list of complaints open up." },
         { q: 'How do I track my complaint?', a: "Open 'Complaints' — each row shows a live status: Pending, Ongoing, Priced, Billing, or Resolved. Open a complaint to see its price breakdown; if it is covered by Maynilad it is marked No charge and resolved with no bill." },
         { q: 'Where do I see service interruptions?', a: "Check 'Service Advisories' for published maintenance, interruption, and emergency notices for your area." },
       ]),

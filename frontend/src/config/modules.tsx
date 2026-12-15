@@ -23,6 +23,7 @@ import { printCostEstimate, printInvestigationForm, type EstimateLine } from '..
 import { StockCountPanel } from '../views/inventory/StockCountPanel';
 import { batchesOf, fifoPlan, nextBatchNo, openBatches, planTotal, stockValue, type BatchSlice, type StockBatch } from '../models/stockBatches';
 import { SENIOR_DISCOUNT_PERCENT, SENIOR_DISCOUNT_RATE } from '../views/components/TermsAndConditions';
+import { isApplicantCustomer, NEW_CONNECTION_TYPE } from './customerAccess';
 
 const roleLabel = (role: unknown): string => ROLES.find((r) => r.value === role)?.label ?? String(role ?? '');
 
@@ -1365,7 +1366,6 @@ const showsQty = (line: ChargeLine) =>
 
 /* ----------------------------------------- Cost Breakdown (Commercial, #3.1) */
 /** Concern of a New Water Connection: its bill must carry the Application Fee. */
-const NEW_CONNECTION_TYPE = 'new-connection';
 const isNewConnection = (row?: EntityRow) => String(row?.type ?? '') === NEW_CONNECTION_TYPE;
 interface CommercialFees { application: string; guarantee: string }
 const noFees = (): CommercialFees => ({ application: '', guarantee: '' });
@@ -3224,6 +3224,8 @@ export function IncidentsModule({ filter, mine = false, title }: ModuleProps & {
   // Urgency assessment belongs exclusively to the Commercial Department.
   const canManageUrgency = role === 'commercial-department';
   const { stats } = useStats();
+  // No CAN yet: the customer can only apply for (and see) a New connection (#1).
+  const applicant = mine && isApplicantCustomer(user);
 
   const columns: ModuleColumn[] = [
     { header: 'Ref', cell: (r) => ({ text: String(r.ref_code), strong: true }) },
@@ -3247,7 +3249,14 @@ export function IncidentsModule({ filter, mine = false, title }: ModuleProps & {
   ];
 
   const fields: ModuleField[] = [
-    { name: 'type', label: 'Concern', kind: 'select', optionList: INCIDENT_TYPE_OPTIONS, default: 'odor-water', hint: 'Pick the closest concern — it sets the complaint category.' },
+    applicant
+      ? {
+          name: 'type', label: 'Concern', kind: 'select',
+          optionList: INCIDENT_TYPE_OPTIONS.filter((option) => option.value === NEW_CONNECTION_TYPE),
+          default: NEW_CONNECTION_TYPE,
+          hint: 'New accounts can only apply for a New connection. Other concerns open once you are a registered customer with a CAN.',
+        }
+      : { name: 'type', label: 'Concern', kind: 'select', optionList: INCIDENT_TYPE_OPTIONS, default: 'odor-water', hint: 'Pick the closest concern — it sets the complaint category.' },
     { name: 'description', label: 'Description', kind: 'textarea', placeholder: 'Describe the concern…' },
     { name: 'location', label: 'Location', kind: 'address', default: user!.barangay ?? '', required: true, hint: 'Purok / street is free text; pick the barangay and municipality from the list.' },
     ...(canManageUrgency ? [{
@@ -3302,8 +3311,8 @@ export function IncidentsModule({ filter, mine = false, title }: ModuleProps & {
   return (
     <LiveModule
       entity="incidents"
-      title={title ?? (mine ? 'My Complaints & Inquiries' : 'Incident Management')}
-      createLabel="File Complaint"
+      title={applicant ? 'My New Connection Application' : title ?? (mine ? 'My Complaints & Inquiries' : 'Incident Management')}
+      createLabel={applicant ? 'Apply for New Connection' : 'File Complaint'}
       columns={columns}
       tableClassName="incidents-table"
       fields={fields}
@@ -3314,9 +3323,11 @@ export function IncidentsModule({ filter, mine = false, title }: ModuleProps & {
           ? (r) => r.urgency != null && String(r.urgency).trim() !== ''
           : role === 'customer' && mine
             ? (r) =>
-                String(r.reported_by_id ?? '') === user!.id ||
-                String(r.reported_by ?? '').trim().toLowerCase() === user!.fullName.trim().toLowerCase() ||
-                String(r.bill_to_customer_id ?? '') === user!.id
+                (!applicant || String(r.type ?? '') === NEW_CONNECTION_TYPE) && (
+                  String(r.reported_by_id ?? '') === user!.id ||
+                  String(r.reported_by ?? '').trim().toLowerCase() === user!.fullName.trim().toLowerCase() ||
+                  String(r.bill_to_customer_id ?? '') === user!.id
+                )
             : undefined
       }
       mineField={mine && role !== 'customer' ? 'reported_by' : undefined}

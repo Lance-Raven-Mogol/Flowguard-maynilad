@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../controllers/AuthContext';
 import { StatsProvider } from '../../controllers/StatsContext';
 import { NotificationsProvider, useNotifications } from '../../controllers/NotificationsContext';
-import { ROLE_CONFIG } from '../../config/roleViews';
+import { roleConfigFor } from '../../config/roleViews';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { Modal } from '../components/Modal';
@@ -29,7 +29,7 @@ function DashboardShell() {
   const { badges, markViewSeen } = useNotifications();
   const navigate = useNavigate();
 
-  const config = ROLE_CONFIG[user!.role];
+  const config = useMemo(() => roleConfigFor(user!), [user]);
   const [activeId, setActiveId] = useState('overview');
   const [filter, setFilter] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);

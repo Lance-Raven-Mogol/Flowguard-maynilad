@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { User } from '../models/types';
 import { authService, type LoginInput, type RegisterInput, type InitiateRegistrationInput, type ProfileInput } from '../services/authService';
 import { tokenStore } from '../services/apiClient';
+import { startVisiblePolling } from '../services/polling';
 
 interface AuthContextValue {
   user: User | null;
@@ -40,6 +41,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => tokenStore.clear())
       .finally(() => setLoading(false));
   }, []);
+
+  // A customer without a CAN can only apply for a New connection. Check now and
+  // then, so the other concerns open as soon as the Commercial Department gives
+  // them a CAN, without logging out and back in.
+  const awaitingCan = user?.role === 'customer' && !String(user.accountNumber ?? '').trim();
+  useEffect(() => {
+    if (!awaitingCan) return;
+    return startVisiblePolling(async () => {
+      const fresh = await authService.me();
+      if (String(fresh.accountNumber ?? '').trim()) setUser(fresh);
+    }, undefined, { refreshOnVisible: true });
+  }, [awaitingCan]);
 
   const login = useCallback(async (input: LoginInput) => {
     const result = await authService.login(input);

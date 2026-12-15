@@ -1,13 +1,13 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, #10, at #9.
+Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, #10, #9, at #1.
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
 | # | Item | Status | Hirap |
 |---|---|---|---|
-| 1 | Bagong account: "New connection" lang, complaints pag registered na | ⬜ | Madali |
+| 1 | Bagong account: "New connection" lang, complaints pag registered na | ✅ | — |
 | 2 | "Walk-in" na option sa payment | ✅ | — |
 | 3 | Partial payment | ⬜ | Mabigat |
 | 4 | Date **at time** ng pag-file ng complaint | ✅ | — |
@@ -21,31 +21,42 @@ Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, #10, at #9.
 
 ## Buod
 
-- **Tapos na:** #2, #4, #5, #6, #9, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
-- **Madaling gawin (mabilis matapos):** #1
+- **Tapos na:** #1, #2, #4, #5, #6, #9, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Madaling gawin (mabilis matapos):** wala na
 - **Katamtaman:** #7, #8
 - **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
 - **Kailangan munang desisyunan bago gawin:** #8 (may exception ba kapag kulang talaga ang materials), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
 
-**Mungkahing pagkakasunod:** 1 → 7 → 8 → 3 → 11
+**Mungkahing pagkakasunod:** 7 → 8 → 3 → 11
 
 ---
 
-## 1. ⬜ Bagong account: "New connection" lang ang lalabas
+## 1. ✅ Bagong account: "New connection" lang ang lalabas
 - Pagka-register ng account, **"New connection"** lang ang puwedeng i-file.
 - Kapag naging **registered customer** na (may CAN), saka pa lang lalabas ang ibang concern at ang **list of complaints**.
 
-**Meron na:**
-- May CAN na (`app_users.account_number`). "Registered customer" = may CAN, kaya madali nang i-check.
+**Ginawa:**
+- "Registered customer" = may **CAN** (`app_users.account_number`). Nasa `frontend/src/config/customerAccess.ts` ang check.
+- **Kapag wala pang CAN ang customer:**
+  - Sa sidebar, **"New Connection"** ang menu imbes na "Complaints" (`roleConfigFor`, `roleViews.tsx`).
+  - Sa form, **New connection lang** ang option sa Concern, at may paliwanag. Ang button ay **Apply for New Connection** (`IncidentsModule`).
+  - Ang mga **New connection application lang niya** ang makikita sa list at sa dashboard. Nakatago ang ibang complaints.
+  - Sa dashboard, may paalala na hindi pa siya registered customer at kung paano makakakuha ng CAN. "Applications" ang tawag imbes na "Complaints".
+  - May bagong FAQ sa Help Center: "Why can I only apply for a New connection?"
+- **Kapag nabigyan na siya ng CAN:**
+  - Kusang lalabas ang lahat ng concern at ang buong list. Hindi na kailangang mag-logout at mag-login.
+  - Sinisilip ng app ang account niya kada 30 segundo habang wala pa siyang CAN (`AuthContext.tsx`).
+- **Backend check** (`resource.service.ts`), para hindi malusutan:
+  - Kapag walang CAN, tatanggihan ang pag-file ng ibang concern maliban sa New connection.
+  - Bawal ding palitan ang concern ng isang application papunta sa iba.
+  - Puwede pa ring mag-file ng New connection ang registered customer.
+- May test: `backend/tests/new-connection-only.test.mjs` (4/4 pasado).
 
-**Ngayon:**
-- Lahat ng concern type ay puwedeng piliin ng kahit anong customer (`INCIDENT_CATEGORIES`, `frontend/src/config/modules.tsx:1166`).
-- Laging nakikita ang **Complaints** sa sidebar ng customer (`frontend/src/config/roleViews.tsx:111`).
+**Paalala:**
+- Ang mga demo customer account na **wala pang CAN** ay New connection na lang ang mapa-file. Mag-generate muna ng CAN (Commercial → Customer Accounts) para ma-test ang ibang concern.
 
-**Kulang:**
-- [ ] Kapag walang CAN: "New connection" lang ang option sa File Complaint
-- [ ] Itago ang ibang complaints o ang list hangga't walang CAN (o "New connection" lang ang makikita)
-- [ ] I-check din sa backend para hindi malusutan
+**Puwedeng idagdag pa (optional):**
+- [ ] I-test sa demo: bagong customer → New Connection → Apply → bayaran ang Application Fee → i-generate ang CAN → dapat lumabas ang Complaints at lahat ng concern
 
 ## 2. ✅ "Walk-in" sa payment
 - Hindi lang GCash o online. Dapat may **Walk-in** din.

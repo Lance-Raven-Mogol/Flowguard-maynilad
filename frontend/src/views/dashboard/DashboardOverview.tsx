@@ -13,6 +13,7 @@ import { InfoCardGrid, PanelHead, StatList } from '../components/panels';
 import { JobOrderCalendar } from '../components/JobOrderCalendar';
 import type { EntityRow } from '../../services/resourceService';
 import { stockValue } from '../../models/stockBatches';
+import { isApplicantCustomer, NEW_CONNECTION_TYPE } from '../../config/customerAccess';
 
 /* helpers */
 const GREEN = new Set(['resolved', 'completed', 'released', 'published', 'approved', 'in_stock', 'good']);
@@ -82,7 +83,7 @@ export function DashboardOverview() {
 
   switch (user!.role) {
     case 'customer':
-      return <CustomerOverview stats={stats} customerId={user!.id} fullName={user!.fullName} serialNumber={user!.serialNumber ?? null} />;
+      return <CustomerOverview stats={stats} customerId={user!.id} fullName={user!.fullName} serialNumber={user!.serialNumber ?? null} applicant={isApplicantCustomer(user)} />;
     case 'general-manager':
       return <ManagerOverview stats={stats} />;
     case 'inventory-officer':
@@ -102,12 +103,16 @@ export function DashboardOverview() {
 }
 
 /* ----------------------------------------------------------------- Customer */
-function CustomerOverview({ stats, customerId, fullName, serialNumber }: { stats: DashboardStats; customerId: string; fullName: string; serialNumber: string | null }) {
+function CustomerOverview({ stats, customerId, fullName, serialNumber, applicant }: { stats: DashboardStats; customerId: string; fullName: string; serialNumber: string | null; applicant: boolean }) {
+  // No CAN yet: only the New connection application counts (#1).
   const mine = stats.incidents.filter((i) =>
-    String(i.reported_by_id ?? '') === customerId ||
-    String(i.reported_by ?? '').toLowerCase() === fullName.toLowerCase() ||
-    String(i.bill_to_customer_id ?? '') === customerId,
+    (!applicant || String(i.type ?? '') === NEW_CONNECTION_TYPE) && (
+      String(i.reported_by_id ?? '') === customerId ||
+      String(i.reported_by ?? '').toLowerCase() === fullName.toLowerCase() ||
+      String(i.bill_to_customer_id ?? '') === customerId
+    ),
   );
+  const word = applicant ? 'Applications' : 'Complaints';
   const published = stats.advisories.filter((a) => a.status === 'published');
   return (
     <>
@@ -117,9 +122,15 @@ function CustomerOverview({ stats, customerId, fullName, serialNumber }: { stats
           <strong className="customer-serial-value">{serialNumber}</strong>
         </div>
       )}
+      {applicant && (
+        <div className="payment-resubmit-hint" role="note" style={{ margin: '0 0 18px' }}>
+          <strong>You are not yet a registered customer.</strong> Apply for a New connection first. Once its Application Fee
+          is paid, the Commercial Department gives you a Customer Account Number (CAN) and you can file other concerns.
+        </div>
+      )}
       <MetricsGrid
         metrics={[
-          metric('c1', 'Open Complaints', n(mine, (i) => i.status !== 'resolved'), 'message-square', 'customers'),
+          metric('c1', `Open ${word}`, n(mine, (i) => i.status !== 'resolved'), 'message-square', 'customers'),
           metric('c2', 'Resolved', n(mine, (i) => i.status === 'resolved'), 'check-circle', 'revenue'),
           metric('c3', 'Total Filed', mine.length, 'file-text', 'profit'),
           metric('c4', 'Service Advisories', published.length, 'megaphone', 'invoices'),
@@ -127,7 +138,7 @@ function CustomerOverview({ stats, customerId, fullName, serialNumber }: { stats
       />
       <section className="analytics-grid" style={{ marginTop: 22 }}>
         <article className="panel">
-          <PanelHead title="My Complaint Status" />
+          <PanelHead title={applicant ? 'My Application Status' : 'My Complaint Status'} />
           <DonutPanel
             value={String(mine.length)}
             label="Total"
@@ -145,7 +156,7 @@ function CustomerOverview({ stats, customerId, fullName, serialNumber }: { stats
         </article>
       </section>
       <div style={{ marginTop: 22 }}>
-        <PanelHead title="My Recent Complaints" />
+        <PanelHead title={applicant ? 'My New Connection Application' : 'My Recent Complaints'} />
         <DataTable
           table={recent(
             ['Ref', 'Description', 'Urgency', 'Status'],

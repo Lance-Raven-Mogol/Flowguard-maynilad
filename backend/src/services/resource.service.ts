@@ -8,7 +8,7 @@ import * as repo from '../models/resourceRepo.js';
 import type { Row, DbError } from '../models/resourceRepo.js';
 import type { PublicUser, Role } from '../models/types.js';
 import { withAssetHealth } from './assetHealth.js';
-import { authService } from './auth.service.js';
+import { authService, isRegisteredCustomer } from './auth.service.js';
 import * as batches from './materialBatches.js';
 import type { BatchAllocation } from './materialBatches.js';
 import { badRequest, conflict, forbidden, notFound, serviceUnavailable } from '../utils/httpError.js';
@@ -349,6 +349,9 @@ async function normalizeCharges(raw: unknown): Promise<{ charges: ChargeLine[]; 
 /* ------------------------------------------- Cost Breakdown (Commercial) */
 /** Concern of a New Water Connection: its bill carries the Application Fee. */
 const NEW_CONNECTION_TYPE = 'new-connection';
+/** Panel feedback #1: a customer without a CAN can only apply for a New connection. */
+const APPLICANT_ONLY_NEW_CONNECTION =
+  'Until you are a registered customer (with a CAN), you can only apply for a New connection.';
 const MAX_COMMERCIAL_FEE = 10_000_000;
 
 /** An Application / Guarantee Fee typed by the Commercial Department (blank = none). */
@@ -1257,6 +1260,9 @@ export const resourceService = {
     if (entity === 'incidents' && user.role === 'customer') {
       values.reported_by = user.fullName;
       values.reported_by_id = user.id;
+      if (!isRegisteredCustomer(user) && String(values.type ?? '') !== NEW_CONNECTION_TYPE) {
+        throw forbidden(APPLICANT_ONLY_NEW_CONNECTION);
+      }
     }
 
     // Urgency is assessed exclusively by the Commercial Department. Never trust
@@ -1626,6 +1632,9 @@ export const resourceService = {
         (!incident.reported_by_id && String(incident.reported_by ?? '').trim().toLowerCase() === user.fullName.trim().toLowerCase())
       );
       if (!isReporter) throw forbidden('Only the complainant can edit this complaint.');
+      if ('type' in values && !isRegisteredCustomer(user) && String(values.type ?? '') !== NEW_CONNECTION_TYPE) {
+        throw forbidden(APPLICANT_ONLY_NEW_CONNECTION);
+      }
     }
     const returnJobOrderRef = String(body.return_job_order_ref ?? '').trim();
     const returnQty = Number(body.return_quantity);
