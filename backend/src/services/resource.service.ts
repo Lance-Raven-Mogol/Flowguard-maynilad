@@ -991,10 +991,10 @@ async function prepareWasteCreate(user: PublicUser, values: Row): Promise<void> 
   const jobOrder = (await repo.findRowsBy('job_orders', 'ref_code', jobOrderRef)).find((j) => !j.archived);
   if (!jobOrder) throw badRequest(`Job order ${jobOrderRef || '(none)'} was not found.`);
   if (String(jobOrder.status) !== 'completed') {
-    throw conflict('Leftover materials can only be reported for a completed job order.');
+    throw conflict('Unused materials can only be reported for a completed job order.');
   }
   if (user.role !== 'general-manager' && !sameName(jobOrder.team_leader, user.fullName)) {
-    throw forbidden('Only the assigned team leader can report leftovers for this job order.');
+    throw forbidden('Only the assigned team leader can report unused materials for this job order.');
   }
 
   const quantity = Number(values.quantity);
@@ -1246,7 +1246,7 @@ export const resourceService = {
       const jobOrder = (await repo.findRowsBy('job_orders', 'ref_code', jobOrderRef))[0];
       const isLeader = String(jobOrder?.team_leader ?? '').trim().toLowerCase() === user.fullName.trim().toLowerCase();
       if (!jobOrder || String(jobOrder.status) !== 'completed' || !isLeader) {
-        throw forbidden('Only the assigned team leader can log leftovers for a completed job order.');
+        throw forbidden('Only the assigned team leader can log unused materials for a completed job order.');
       }
       values.actor = user.fullName;
       values.actor_role = user.role;
@@ -1635,10 +1635,10 @@ export const resourceService = {
       const jobOrder = (await repo.findRowsBy('job_orders', 'ref_code', returnJobOrderRef))[0];
       returnJobOrder = jobOrder;
       if (!jobOrder || String(jobOrder.status) !== 'completed') {
-        throw conflict('Leftover materials can only be returned for a completed job order.');
+        throw conflict('Unused materials can only be returned for a completed job order.');
       }
       const isLeader = String(jobOrder.team_leader ?? '').trim().toLowerCase() === user.fullName.trim().toLowerCase();
-      if (isTeamMaterialReturn && !isLeader) throw forbidden('Only the assigned team leader can return leftover materials.');
+      if (isTeamMaterialReturn && !isLeader) throw forbidden('Only the assigned team leader can return unused materials.');
       const material = await repo.getRowById('materials', id);
       if (!material) throw notFound('Material not found.');
       // A return only changes the stock — never the item's other details.

@@ -259,7 +259,7 @@ export async function stockReturn(material: Row, qty: number, jobOrderRef: strin
     allocations.push({ batch_id: batchId, batch_no: num(batch.batch_no), quantity: room, unit_price: num(batch.unit_price), amount: round2(room * num(batch.unit_price)) });
     left -= room;
   }
-  if (left > 0) allocations.push(await addToNewest(material, batches, left, 'Returned leftovers'));
+  if (left > 0) allocations.push(await addToNewest(material, batches, left, 'Returned unused materials'));
   return { patch: summarize(batches, material), allocations };
 }
 

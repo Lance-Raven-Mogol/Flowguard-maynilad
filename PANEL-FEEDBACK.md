@@ -1,7 +1,7 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, at #10.
+Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, #10, at #9.
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
@@ -15,19 +15,19 @@ Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, at #10.
 | 6 | Materials ni ZS = materials ng request, puwede mag-add ng non-stock | ✅ | — |
 | 7 | Alisin ang verification ni Inventory sa material request | ⬜ | Katamtaman |
 | 8 | I-lock ang material request pagkatapos mag-request | ⬜ | Katamtaman |
-| 9 | "Log Leftover" → "Unused" | ⬜ | Madali |
+| 9 | "Log Leftover" → "Unused" | ✅ | — |
 | 10 | Monthly report (kita, inventory, complaints) | ✅ | — |
 | 11 | Water Billing para sa registered customer | ⬜ | Mabigat |
 
 ## Buod
 
-- **Tapos na:** #2, #4, #5, #6, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
-- **Madaling gawin (mabilis matapos):** #9, #1
+- **Tapos na:** #2, #4, #5, #6, #9, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Madaling gawin (mabilis matapos):** #1
 - **Katamtaman:** #7, #8
 - **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
 - **Kailangan munang desisyunan bago gawin:** #8 (may exception ba kapag kulang talaga ang materials), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
 
-**Mungkahing pagkakasunod:** 9 → 1 → 7 → 8 → 3 → 11
+**Mungkahing pagkakasunod:** 1 → 7 → 8 → 3 → 11
 
 ---
 
@@ -141,14 +141,19 @@ Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, at #10.
 - [ ] Isang MRF lang bawat JO (kasama ang auto-MRF galing kay ZS). Bawal na ang pangalawa, sa backend at sa frontend (itago ang Request button).
 - [ ] **Desisyon:** kapag kulang talaga ang materials, puwede bang i-unlock ni GM? O wala nang exception?
 
-## 9. ⬜ "Log Leftover" → "Unused"
+## 9. ✅ "Log Leftover" → "Unused"
 - Parang tira-tirang pagkain daw kapag binasa ang "leftover".
 
-**Ngayon:**
-- "Log Leftovers" at "Log Leftover Materials" ang nakasulat (`modules.tsx:3816`, `:4486`, at iba pa).
+**Ginawa (mga nakikitang label lang):**
+- Button sa Job Order: **"Log Leftovers" → "Log Unused Materials"**
+- Modal: **"Log Leftover Materials" → "Log Unused Materials"**, "Submit Leftover Log" → **"Submit Unused Materials"**, at "Qty Leftover" → **"Qty Unused"**
+- Mga paalala at notification ("Materials → Log Unused Materials"), pati sa dashboard (`StatsContext.tsx`) at sa FAQ ni Inventory (`roleViews.tsx`)
+- Audit Log: "Leftover Log" → **"Unused Materials Log"**
+- Mga error message ng backend ("Unused materials can only be…") at ang note ng ibinalik na FIFO batch ("Returned unused materials")
+- **Hindi binago** ang pangalan sa database at code (`leftover_log`, `qty_leftover`, `leftover_status`), kaya gumagana pa rin ang mga lumang record.
 
-**Kulang:**
-- [ ] Palitan ang **mga nakikitang label** ng "Log Unused Materials" o "Unused". Ang pangalan sa database at code ay puwedeng iwan.
+**Puwedeng idagdag pa (optional):**
+- [ ] I-test sa demo: team leader → completed Job Order → Materials → **Log Unused Materials**
 
 ## 10. ✅ Monthly report
 - Report **bawat buwan**: magkano ang kinita, ano ang nilabas sa inventory, ilan ang nag-complaint, at iba pang nangyari.

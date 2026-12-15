@@ -475,7 +475,7 @@ export function buildAlerts(stats: DashboardStats, role: string, fullName: strin
     title: leader
       ? `Return the unused materials of ${String(j.ref_code ?? '')}`
       : `${String(j.ref_code ?? '')}: unused materials not yet returned`,
-    detail: `${unreturnedText(j)}${leader ? ' · Materials → Log Leftovers' : ` · Team leader ${String(j.team_leader ?? '—')}`}`.slice(0, 120),
+    detail: `${unreturnedText(j)}${leader ? ' · Materials → Log Unused Materials' : ` · Team leader ${String(j.team_leader ?? '—')}`}`.slice(0, 120),
     tone: 'danger',
   });
   if (role === 'inventory-officer' || role === 'general-manager') {

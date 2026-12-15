@@ -886,7 +886,7 @@ function MaterialAccountingView({ row }: { row: EntityRow }) {
       <p className="detail-section-title">Unused Materials Check</p>
       {acc.unaccounted_total > 0 ? (
         <p className="material-accounting-warn">
-          Unused materials not yet returned. The team leader must return them (Materials → Log Leftovers).
+          Unused materials not yet returned. The team leader must return them (Materials → Log Unused Materials).
         </p>
       ) : (
         <p className="material-accounting-ok">Every released material is used, returned or reported.</p>
@@ -999,7 +999,7 @@ function CompleteJobOrderButton({ c }: { c: RowActionCtx }) {
     setSaving(true);
     try {
       await resourceService.update('job-orders', String(c.row.id), body);
-      notify(`${mode === 'asset' ? 'Asset registered. The job order is now completed.' : 'Job order completed.'}${toReturn > 0 ? ' Return the unused materials: Materials → Log Leftovers.' : ''}`);
+      notify(`${mode === 'asset' ? 'Asset registered. The job order is now completed.' : 'Job order completed.'}${toReturn > 0 ? ' Return the unused materials: Materials → Log Unused Materials.' : ''}`);
       await c.reload();
       setOpen(false);
     } catch (e) {
@@ -3731,7 +3731,7 @@ function MaterialReturnModal({
     const activeSelf = selfDisposeRows.filter((r) => r.name.trim() || Number(r.quantity) > 0);
 
     if (active.length === 0 && activeSelf.length === 0) {
-      notify('Enter a leftover quantity for at least one item, or add a replaced/disposed material.', 'error');
+      notify('Enter an unused quantity for at least one item, or add a replaced/disposed material.', 'error');
       return;
     }
     // Guard: never log more than the remaining (released − already logged) per item
@@ -3807,7 +3807,7 @@ function MaterialReturnModal({
       await onDone();
       onClose();
     } catch (e) {
-      notify(e instanceof ApiError ? e.message : 'Could not submit leftover log.', 'error');
+      notify(e instanceof ApiError ? e.message : 'Could not submit the unused materials log.', 'error');
     } finally {
       setSaving(false);
     }
@@ -3821,16 +3821,16 @@ function MaterialReturnModal({
 
   return (
     <Modal
-      title="Log Leftover Materials"
+      title="Log Unused Materials"
       open
       wide
       onClose={onClose}
       onSubmit={rows.length > 0 ? save : undefined}
-      submitText="Submit Leftover Log"
+      submitText="Submit Unused Materials"
       submitting={saving}
     >
       <p style={{ margin: '0 0 20px', color: 'var(--muted)', fontSize: 13, lineHeight: 1.6 }}>
-        Rate the condition of each leftover item. <strong>Usable</strong> items will be restocked.
+        Rate the condition of each unused item. <strong>Usable</strong> items will be restocked.
         Items <strong>Not in Good Condition</strong> go to the Inventory Officer for disposal.
       </p>
 
@@ -3877,9 +3877,9 @@ function MaterialReturnModal({
                 {/* Body */}
                 <div className="return-card-body">
 
-                  {/* Qty Leftover */}
+                  {/* Qty Unused */}
                   <div className="return-qty-row">
-                    <label>Qty Leftover</label>
+                    <label>Qty Unused</label>
                     <div className={`return-qty-input-wrap${overLimit ? ' is-over' : ''}`}>
                       <input
                         type="number"
@@ -4044,7 +4044,7 @@ function MaterialReturnModal({
 }
 /**
  * Leftover materials that are Not in Good Condition. The team leader reports
- * them on Log Leftovers → the Inventory Officer disposes them with photo proof
+ * them on Log Unused Materials → the Inventory Officer disposes them with photo proof
  * → the General Manager verifies the disposal from the photos (or rejects it,
  * sending it back to the officer).
  */
@@ -4368,7 +4368,7 @@ function JobOrderViewButton({ row }: { row: EntityRow }) {
  * specific job order (and GM). Opens a focused modal that shows:
  *   1. A live list of all material requests filed for this job order
  *   2. A "Request Materials" button (active job orders only)
- *   3. A "Log Leftovers" button (completed job orders only)
+ *   3. A "Log Unused Materials" button (completed job orders only)
  */
 function JobOrderMaterialsButton({ row, onReload }: { row: EntityRow; onReload: () => Promise<void> }) {
   const gmPrint = useGmPrint();
@@ -4485,7 +4485,7 @@ function JobOrderMaterialsButton({ row, onReload }: { row: EntityRow; onReload: 
           )}
           {canReturn && (
             <div style={{ marginTop: 12 }}>
-              <ActionButton label="Log Leftovers" icon="package" onClick={() => setReturnOpen(true)} />
+              <ActionButton label="Log Unused Materials" icon="package" onClick={() => setReturnOpen(true)} />
             </div>
           )}
         </Modal>
@@ -7158,18 +7158,21 @@ const ACTION_BADGE: Record<string, BadgeTone> = {
   delete: 'high',
   leftover_log: 'medium',
 };
+/** Audit action names as shown on screen; the stored names stay the same. */
+const ACTION_LABEL: Record<string, string> = { leftover_log: 'Unused Materials Log' };
+const auditActionLabel = (action: unknown): string => ACTION_LABEL[String(action ?? '')] ?? titleCase(action);
 
 export function AuditLogsModule({ filter }: ModuleProps) {
   const columns: ModuleColumn[] = [
     { header: 'Timestamp', cell: (r) => dateShort(r.created_at) },
-    { header: 'Action', cell: (r) => badgeCell(titleCase(r.action), ACTION_BADGE[String(r.action)] ?? 'medium') },
+    { header: 'Action', cell: (r) => badgeCell(auditActionLabel(r.action), ACTION_BADGE[String(r.action)] ?? 'medium') },
     { header: 'Description', cell: (r) => {
       const d = r.details as Record<string, unknown> | null;
       if (d?.description) return String(d.description);
       // Fallback: construct from available data
       const actor = String(r.actor ?? 'System');
       const target = d?.target_name ? String(d.target_name) : '';
-      return target ? `${actor} performed ${titleCase(r.action)} on "${target}"` : `${actor} performed ${titleCase(r.action)}`;
+      return target ? `${actor} performed ${auditActionLabel(r.action)} on "${target}"` : `${actor} performed ${auditActionLabel(r.action)}`;
     }},
     { header: 'Time', cell: (r) => {
       if (!r.created_at) return '—';
