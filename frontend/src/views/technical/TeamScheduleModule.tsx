@@ -41,6 +41,8 @@ interface TeamMember {
 
 interface TeamScheduleModuleProps {
   filter?: string;
+  /** View-only mode (Commercial): see availability, no Set Schedule / Set Week. */
+  readOnly?: boolean;
 }
 
 const MONTHS = [
@@ -238,7 +240,7 @@ function ScheduleMemberMultiSelect({
   );
 }
 
-export function TeamScheduleModule({ filter = '' }: TeamScheduleModuleProps) {
+export function TeamScheduleModule({ filter = '', readOnly = false }: TeamScheduleModuleProps) {
   const { notify } = useToast();
   const today = new Date();
   const [members, setMembers] = useState<TeamMember[]>([]);
@@ -446,9 +448,11 @@ export function TeamScheduleModule({ filter = '' }: TeamScheduleModuleProps) {
       <div className="team-schedule-heading">
         <div>
           <h1>Team Schedule</h1>
-          <p>Plan AM and PM assignments for every in-house and contractor account.</p>
+          <p>{readOnly
+            ? 'Check when in-house teams and contractors are available before scheduling a New connection. Schedules are set by the Technical Department.'
+            : 'Plan AM and PM assignments for every in-house and contractor account.'}</p>
         </div>
-        <ActionButton label="Set Schedule" icon="calendar-plus" onClick={() => openNew()} />
+        {!readOnly && <ActionButton label="Set Schedule" icon="calendar-plus" onClick={() => openNew()} />}
       </div>
 
       <section className="team-schedule-stats">
@@ -544,7 +548,7 @@ export function TeamScheduleModule({ filter = '' }: TeamScheduleModuleProps) {
                         <small>{nextEntry ? `Next: ${String(nextEntry.schedule_date).slice(0, 10)} · ${nextEntry.schedule_period === 'NO_WORK' ? 'Off' : nextEntry.schedule_period}` : 'No upcoming schedule'}</small>
                       </div>
                       <span title={selectedDateJob ? `${selectedDateJob.ref} · ${selectedDateJob.startTime}–${selectedDateJob.endTime}` : availabilityLabel} className={`availability-pill roster-availability ${dateAvailability === 'unavailable' ? 'is-busy' : dateAvailability === 'partial' ? 'is-partial' : ''}`}>{availabilityLabel}</span>
-                      <button className="team-set-btn" onClick={() => openWeekly(member)}>Set Week</button>
+                      {!readOnly && <button className="team-set-btn" onClick={() => openWeekly(member)}>Set Week</button>}
                     </div>
                     <div className="team-week-strip" aria-label={`${member.fullName} current week roster`}>
                       {WEEK_DAYS.map((day, index) => {
@@ -565,7 +569,7 @@ export function TeamScheduleModule({ filter = '' }: TeamScheduleModuleProps) {
         </section>
       </div>
 
-      {editor && (
+      {!readOnly && editor && (
         <Modal
           title={editor === 'new' ? 'Set Team Schedule' : 'Edit Team Schedule'}
           open
@@ -655,7 +659,7 @@ export function TeamScheduleModule({ filter = '' }: TeamScheduleModuleProps) {
         </Modal>
       )}
 
-      {weeklyMember && (
+      {!readOnly && weeklyMember && (
         <Modal
           title={`Weekly Roster — ${weeklyMember.fullName}`}
           open

@@ -1121,8 +1121,10 @@ export const resourceService = {
     if (entity === 'support-messages' && !['customer', 'commercial-department'].includes(user.role)) {
       throw forbidden('Only customers and the Commercial Department can view inquiries.');
     }
-    if (entity === 'team-schedules' && !['technical-team', 'general-manager'].includes(user.role)) {
-      throw forbidden('Only the Technical Department can view the team schedule.');
+    // Commercial gets a read-only view so it can check contractor availability
+    // before a New connection job order (writes stay with the Technical Department).
+    if (entity === 'team-schedules' && !['technical-team', 'general-manager', 'commercial-department'].includes(user.role)) {
+      throw forbidden('Only the Technical Department, General Manager, or Commercial Department can view the team schedule.');
     }
     if (entity === 'waste-disposals' && !WASTE_VIEW_ROLES.includes(user.role)) {
       throw forbidden('Only the Inventory Officer and General Manager can view waste management.');

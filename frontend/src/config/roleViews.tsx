@@ -368,6 +368,11 @@ export const ROLE_CONFIG: Record<Role, RoleConfig> = {
         render: ({ filter }) => <JobOrdersModule filter={filter} title="Job Order Management" />,
       },
       {
+        // Read-only: Commercial checks contractor / in-house availability before a New connection.
+        id: 'team-schedule', label: 'Team Availability', icon: 'calendar-days', group: 'main',
+        render: ({ filter }) => <TeamScheduleModule filter={filter} readOnly />,
+      },
+      {
         id: 'customers', label: 'Customer Accounts', icon: 'user-check', group: 'main',
         render: ({ filter }) => <CustomerAccountsModule filter={filter} />,
       },
@@ -388,6 +393,7 @@ export const ROLE_CONFIG: Record<Role, RoleConfig> = {
       faqView('support', 'Help & Support', 'circle-help', 'Commercial Department Support', [
         { q: 'How do I view customer complaints?', a: "Open 'Incidents' to see all reported complaints. You can filter by status, urgency, or type to prioritize follow-up." },
         { q: 'How do I create a job order?', a: "In 'Job Orders', click 'New Job Order'. Fill in the title, scope, assign a team, set a schedule date, and optionally link it to an incident reference." },
+        { q: 'How do I check if a contractor is available?', a: "Open 'Team Availability'. Pick a date on the calendar to see who is Available, Partial, or Unavailable that day, plus each member's weekly roster. It is view-only; the Technical Department sets the schedules and assigns the team." },
         { q: 'How do I track a job order status?', a: "In 'Job Orders', each row shows its current status: Pending, In Progress, Completed, or Cancelled. Use the status dropdown to update it." },
       ]),
       settings(),
