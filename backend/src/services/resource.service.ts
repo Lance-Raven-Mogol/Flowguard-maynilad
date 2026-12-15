@@ -518,6 +518,8 @@ async function normalizeRequiredMaterials(raw: unknown): Promise<Row[]> {
 
 /** Payment method stored for cash paid in person at the office. */
 const CASH_WALK_IN = 'Cash (Walk-in)';
+/** Set by the customer: they will pay in cash at the office (not yet paid). */
+const WALK_IN = 'Walk-in';
 
 const hasImages = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
 
@@ -1657,14 +1659,27 @@ export const resourceService = {
       }
       const allowed = new Set(['payment_method', 'amount_paid', 'payment_date', 'payment_reference', 'payment_proof']);
       for (const key of Object.keys(values)) if (!allowed.has(key)) delete values[key];
-      if (!values.payment_method || !values.payment_reference || !values.payment_proof || !values.amount_paid || !values.payment_date) {
-        throw badRequest('Payment method, amount, date, reference number, and proof are required.');
-      }
       if (values.payment_method === CASH_WALK_IN) {
         throw badRequest('Cash payments are made at the office and recorded by staff.');
       }
-      values.status = 'for_verification';
-      values.verification_notes = '';
+      if (values.payment_method === WALK_IN) {
+        // The customer will pay in cash at the office: no proof to upload. The bill
+        // stays unpaid until Commercial or the GM settles it with Record Cash.
+        for (const key of Object.keys(values)) delete values[key];
+        values.payment_method = WALK_IN;
+        values.amount_paid = null;
+        values.payment_date = null;
+        values.payment_reference = '';
+        values.payment_proof = [];
+        values.verification_notes = '';
+        if (String(current.status) === 'rejected') values.status = 'pending';
+      } else {
+        if (!values.payment_method || !values.payment_reference || !values.payment_proof || !values.amount_paid || !values.payment_date) {
+          throw badRequest('Payment method, amount, date, reference number, and proof are required.');
+        }
+        values.status = 'for_verification';
+        values.verification_notes = '';
+      }
 
       // When the customer resubmits on a rejected bill, flip the linked incident
       // from 'declined' back to 'for_billing' so commercial dept can re-verify.

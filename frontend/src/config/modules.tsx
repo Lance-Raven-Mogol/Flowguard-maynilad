@@ -7324,10 +7324,30 @@ const billingStatusLabel = (value: unknown): string => {
 /** Online methods a customer can pay with; cash is paid at the office and recorded by staff. */
 const ONLINE_PAYMENT_METHODS = ['GCash', 'Maya', 'Bank Transfer'];
 const CASH_WALK_IN = 'Cash (Walk-in)';
+/** Chosen by the customer: they will pay in cash at the office. Staff then use Record Cash. */
+const WALK_IN = 'Walk-in';
 const isCashPayment = (row: EntityRow) => String(row.payment_method ?? '') === CASH_WALK_IN;
+const isWalkInPending = (row: EntityRow) =>
+  String(row.payment_method ?? '') === WALK_IN && !['paid', 'for_verification'].includes(String(row.status));
+
+/** What the customer does for a walk-in payment. */
+function WalkInInstructions({ row }: { row: EntityRow }) {
+  return (
+    <div className="walk-in-instructions" role="note">
+      <strong>How to pay at the office</strong>
+      <ol>
+        <li>Go to our business office during office hours.</li>
+        <li>Give your bill reference <b>{String(row.ref_code ?? '')}</b> to the cashier and pay <b>{money(row.amount)}</b> in cash.</li>
+        <li>Keep the Official Receipt (OR) the cashier gives you.</li>
+        <li>Your bill will show as <b>Paid</b> once the Commercial Department records the payment. No upload is needed.</li>
+      </ol>
+    </div>
+  );
+}
 
 export function BillingDetails({ row, customer = false }: { row: EntityRow; customer?: boolean }) {
-  const cash = isCashPayment(row);
+  const walkIn = isWalkInPending(row);
+  const cash = isCashPayment(row) || walkIn;
   return (
     <>
       <div className="billing-amount-card">
@@ -7346,7 +7366,7 @@ export function BillingDetails({ row, customer = false }: { row: EntityRow; cust
         {!customer && <DetailRow label="Customer">{String(row.customer_name ?? '')}</DetailRow>}
         {!customer && <DetailRow label="Email">{String(row.customer_email ?? '')}</DetailRow>}
         <DetailRow label="Status">{billingStatusLabel(row.status)}</DetailRow>
-        <DetailRow label="Payment Method">{String(row.payment_method ?? '—')}</DetailRow>
+        <DetailRow label="Payment Method">{walkIn ? 'Walk-in (pay at the office)' : String(row.payment_method ?? '—')}</DetailRow>
         {!cash && <DetailRow label="Account Name">{String(row.account_name ?? '—')}</DetailRow>}
         {!cash && <DetailRow label="Account Number">{String(row.account_number ?? '—')}</DetailRow>}
         {Boolean(row.payment_reference) && <DetailRow label={cash ? 'OR Number' : 'Submitted Reference'}>{String(row.payment_reference)}</DetailRow>}
@@ -7355,6 +7375,9 @@ export function BillingDetails({ row, customer = false }: { row: EntityRow; cust
         {Boolean(row.recorded_by) && <DetailRow label="Recorded By">{String(row.recorded_by)}</DetailRow>}
         {Boolean(row.verification_notes) && <DetailRow label="Verification Notes">{String(row.verification_notes)}</DetailRow>}
       </dl>
+      {walkIn && (customer
+        ? <WalkInInstructions row={row} />
+        : <div className="payment-resubmit-hint">The customer will pay in cash at the office. Use <b>Record Cash</b> once they pay.</div>)}
       {chargeLines(row).length > 0 && <><p className="detail-section-title">Statement of Account</p>{isCostBreakdown(chargeLines(row)) ? <CostBreakdownTable lines={chargeLines(row)} total={row.amount} /> : <ChargesTable lines={chargeLines(row)} total={row.amount} />}</>}
       {!cash && Array.isArray(row.payment_qr) && row.payment_qr.length > 0 && <><p className="detail-section-title">Scan to Pay</p><ImageGallery images={row.payment_qr} /></>}
       {Array.isArray(row.payment_proof) && row.payment_proof.length > 0 && <><p className="detail-section-title">Payment Proof</p><ImageGallery images={row.payment_proof} /></>}
@@ -7369,13 +7392,16 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
   const [resubmitOpen, setResubmitOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const isRejected = String(c.row.status) === 'rejected';
-  const defaultMethod = ONLINE_PAYMENT_METHODS.find((m) => String(c.row.payment_method ?? '').includes(m)) ?? 'GCash';
+  const defaultMethod = String(c.row.payment_method ?? '') === WALK_IN
+    ? WALK_IN
+    : ONLINE_PAYMENT_METHODS.find((m) => String(c.row.payment_method ?? '').includes(m)) ?? 'GCash';
   const [method, setMethod] = useState(defaultMethod);
   const [amount, setAmount] = useState(String(c.row.amount ?? ''));
   const [paymentDate, setPaymentDate] = useState(todayISO());
   const [reference, setReference] = useState('');
   const [proof, setProof] = useState<string[]>([]);
   const payable = ['pending', 'unpaid', 'overdue'].includes(String(c.row.status));
+  const walkIn = method === WALK_IN;
 
   const resetForm = () => {
     setMethod(defaultMethod);
@@ -7391,6 +7417,19 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
   };
 
   const submit = async () => {
+    if (walkIn) {
+      setSaving(true);
+      try {
+        await resourceService.update('payments', c.row.id, { payment_method: WALK_IN });
+        await c.reload();
+        notify('Walk-in selected. Pay at the office; your bill will be marked Paid once staff record it.');
+        setResubmitOpen(false);
+        setOpen(false);
+      } catch (cause) {
+        notify(cause instanceof ApiError ? cause.message : 'Could not save the walk-in option.', 'error');
+      } finally { setSaving(false); }
+      return;
+    }
     if (!method.trim() || !(Number(amount) > 0) || !paymentDate || !reference.trim() || proof.length === 0) {
       notify('Complete every payment field and attach a screenshot.', 'error');
       return;
@@ -7443,7 +7482,7 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
         {(payable || isRejected) && (
           <div style={{ marginTop: 20, display: 'flex', justifyContent: 'flex-end' }}>
             <button className="btn-primary" type="button" onClick={isRejected ? openResubmit : () => { setOpen(false); setResubmitOpen(true); resetForm(); }}>
-              {isRejected ? 'Resubmit Payment' : 'Submit Payment'}
+              {isRejected ? 'Resubmit Payment' : isWalkInPending(c.row) ? 'Change Payment Method' : 'Submit Payment'}
             </button>
           </div>
         )}
@@ -7456,7 +7495,7 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
         wide
         onClose={() => setResubmitOpen(false)}
         onSubmit={submit}
-        submitText={isRejected ? 'Resubmit' : 'Submit Proof'}
+        submitText={walkIn ? 'Confirm Walk-in' : isRejected ? 'Resubmit' : 'Submit Proof'}
         submitting={saving}
       >
         <div className="billing-amount-card" style={{ marginBottom: 20 }}>
@@ -7464,7 +7503,7 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
           <strong>{money(c.row.amount)}</strong>
           <small>Bill {String(c.row.ref_code)} · Due {dateShort(c.row.due_date)}</small>
         </div>
-        {Array.isArray(c.row.payment_qr) && (c.row.payment_qr as string[]).length > 0 && (
+        {!walkIn && Array.isArray(c.row.payment_qr) && (c.row.payment_qr as string[]).length > 0 && (
           <>
             <p className="detail-section-title">Scan to Pay</p>
             <ImageGallery images={c.row.payment_qr} />
@@ -7475,11 +7514,15 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
             <label>Payment Method</label>
             <select value={method} onChange={(e) => setMethod(e.target.value)}>
               {ONLINE_PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+              <option value={WALK_IN}>Walk-in (pay at the office)</option>
             </select>
-            <small style={{ display: 'block', marginTop: 4, color: 'var(--muted)' }}>
-              Paying in cash? Pay at the office — staff will record it and issue an official receipt.
-            </small>
+            {!walkIn && (
+              <small style={{ display: 'block', marginTop: 4, color: 'var(--muted)' }}>
+                Paying in cash? Choose Walk-in.
+              </small>
+            )}
           </div>
+          {!walkIn && <>
           <div className="form-group">
             <label>Amount Paid (₱)</label>
             <input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
@@ -7492,11 +7535,14 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
             <label>Reference Number</label>
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Transaction / confirmation number" />
           </div>
+          </>}
         </div>
-        <div className="form-group">
-          <label>Screenshot / Proof of Payment</label>
-          <ImageUpload value={proof} onChange={setProof} maxFiles={3} />
-        </div>
+        {walkIn ? <WalkInInstructions row={c.row} /> : (
+          <div className="form-group">
+            <label>Screenshot / Proof of Payment</label>
+            <ImageUpload value={proof} onChange={setProof} maxFiles={3} />
+          </div>
+        )}
       </Modal>
     </>
   );
@@ -8028,7 +8074,9 @@ export function BillingModule({ filter, navigate }: ModuleProps) {
     { header: 'Amount', cell: (r) => money(r.amount) },
     { header: 'Due Date', cell: (r) => dateShort(r.due_date) },
     // How it was actually paid — the bill's method before payment is just the offered destination.
-    { header: 'Paid Via', cell: (r) => (['paid', 'for_verification'].includes(String(r.status)) ? String(r.payment_method || '—') : '—') },
+    { header: 'Paid Via', cell: (r) => (isWalkInPending(r)
+      ? 'Walk-in (to pay at office)'
+      : ['paid', 'for_verification'].includes(String(r.status)) ? String(r.payment_method || '—') : '—') },
     { header: 'Status', cell: (r) => ({ ...statusCell(r.status), text: billingStatusLabel(r.status) }) },
   ];
   const fields: ModuleField[] = [

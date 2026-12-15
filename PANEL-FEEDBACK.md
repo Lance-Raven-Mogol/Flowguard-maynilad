@@ -1,14 +1,14 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-15**. Tapos na ang #5 (commit `6dea130`).
+Huling update: **2026-12-15**. Tapos na ang #5 at #2.
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
 | # | Item | Status | Hirap |
 |---|---|---|---|
 | 1 | Bagong account: "New connection" lang, complaints pag registered na | ⬜ | Madali |
-| 2 | "Walk-in" na option sa payment | 🟡 | Madali |
+| 2 | "Walk-in" na option sa payment | ✅ | — |
 | 3 | Partial payment | ⬜ | Mabigat |
 | 4 | Date **at time** ng pag-file ng complaint | 🟡 | Madali |
 | 5 | Commercial makikita ang availability ng contractor (New connection) | ✅ | — |
@@ -21,13 +21,13 @@ Huling update: **2026-12-15**. Tapos na ang #5 (commit `6dea130`).
 
 ## Buod
 
-- **Tapos na:** #5 at #6. Gumagana na ang mga ito, kailangan lang i-test sa demo.
-- **Madaling gawin (mabilis matapos):** #9, #4, #1, #2
+- **Tapos na:** #2, #5, at #6. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Madaling gawin (mabilis matapos):** #9, #4, #1
 - **Katamtaman:** #7, #8, #10
 - **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
 - **Kailangan munang desisyunan bago gawin:** #8 (may exception ba kapag kulang talaga ang materials), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
 
-**Mungkahing pagkakasunod:** 9 → 4 → 1 → 2 → 7 → 8 → 10 → 3 → 11
+**Mungkahing pagkakasunod:** 9 → 4 → 1 → 7 → 8 → 10 → 3 → 11
 
 ---
 
@@ -47,17 +47,22 @@ Huling update: **2026-12-15**. Tapos na ang #5 (commit `6dea130`).
 - [ ] Itago ang ibang complaints o ang list hangga't walang CAN (o "New connection" lang ang makikita)
 - [ ] I-check din sa backend para hindi malusutan
 
-## 2. 🟡 "Walk-in" sa payment
+## 2. ✅ "Walk-in" sa payment
 - Hindi lang GCash o online. Dapat may **Walk-in** din.
 
-**Meron na:**
-- Si Commercial o GM ay may **Record Cash** button. Ilalagay ang OR number, at magiging Paid ang bill (`RecordCashPaymentAction`, `modules.tsx:7506`).
+**Ginawa:**
+- May **"Walk-in (pay at the office)"** na sa dropdown ng Submit Payment ng customer, kasama ng GCash, Maya, at Bank Transfer (`CustomerBillingAction`, `frontend/src/config/modules.tsx`).
+- Kapag Walk-in ang pinili, **walang upload ng proof** at walang amount, date, o reference. Lalabas ang **instructions**: pumunta sa opisina, ibigay ang bill reference, magbayad ng cash, at itago ang OR. Ang button ay **Confirm Walk-in**.
+- **Unpaid pa rin** ang bill pagkatapos. Sa Billing table ni Commercial o GM, **"Walk-in (to pay at office)"** ang nakalagay sa Paid Via. May paalala rin sa bill details na gamitin ang **Record Cash**.
+- Pagbayad ng customer, si Commercial o GM ang mag-**Record Cash** (OR number). Magiging **Paid** ang bill at **Resolved** ang complaint, gaya ng dati.
+- Puwede pang magpalit ang customer: sa bill na naka-Walk-in, ang button ay **Change Payment Method** para makapag-online pa rin.
+- Kapag **rejected** ang online payment, puwedeng mag-Walk-in na lang. Mabubura ang lumang proof at babalik sa Unpaid ang bill.
+- Sa backend (`resource.service.ts`), `payment_method: 'Walk-in'` lang ang nase-save ng customer. Hindi niya kayang gawing Paid ang bill. Walang bagong status kaya **walang database migration**.
+- May test: `backend/tests/walk-in-payment.test.mjs` (6/6 pasado).
 
-**Ngayon:**
-- Sa Submit Payment ng customer, **GCash, Maya, at Bank Transfer lang** ang nasa dropdown (`ONLINE_PAYMENT_METHODS`, `modules.tsx:7325`). May maliit na text lang na "Pay at the office".
-
-**Kulang:**
-- [ ] Option na **Walk-in** sa dropdown ng customer: walang upload ng proof, may instructions kung saan magbabayad, at hihintayin si Commercial na mag-Record Cash
+**Puwedeng idagdag pa (optional):**
+- [ ] Totoong address at oras ng opisina sa instructions. Sa ngayon, "our business office during office hours" lang ang nakasulat.
+- [ ] I-test sa demo: customer → My Billing → View / Pay → Submit Payment → Walk-in → Confirm Walk-in, tapos Commercial → Billing → Record Cash
 
 ## 3. ⬜ Partial payment
 - Hindi lang full payment. Puwedeng **hulugan**.
