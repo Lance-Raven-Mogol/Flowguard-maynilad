@@ -1,0 +1,178 @@
+# Panel Feedback (pagkatapos ng Defense)
+
+Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
+Huling update: **2026-12-15**. Tapos na ang #5 (commit `6dea130`).
+
+**Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
+
+| # | Item | Status | Hirap |
+|---|---|---|---|
+| 1 | Bagong account: "New connection" lang, complaints pag registered na | ⬜ | Madali |
+| 2 | "Walk-in" na option sa payment | 🟡 | Madali |
+| 3 | Partial payment | ⬜ | Mabigat |
+| 4 | Date **at time** ng pag-file ng complaint | 🟡 | Madali |
+| 5 | Commercial makikita ang availability ng contractor (New connection) | ✅ | — |
+| 6 | Materials ni ZS = materials ng request, puwede mag-add ng non-stock | ✅ | — |
+| 7 | Alisin ang verification ni Inventory sa material request | ⬜ | Katamtaman |
+| 8 | I-lock ang material request pagkatapos mag-request | ⬜ | Katamtaman |
+| 9 | "Log Leftover" → "Unused" | ⬜ | Madali |
+| 10 | Monthly report (kita, inventory, complaints) | 🟡 | Katamtaman |
+| 11 | Water Billing para sa registered customer | ⬜ | Mabigat |
+
+## Buod
+
+- **Tapos na:** #5 at #6. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Madaling gawin (mabilis matapos):** #9, #4, #1, #2
+- **Katamtaman:** #7, #8, #10
+- **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
+- **Kailangan munang desisyunan bago gawin:** #8 (may exception ba kapag kulang talaga ang materials), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
+
+**Mungkahing pagkakasunod:** 9 → 4 → 1 → 2 → 7 → 8 → 10 → 3 → 11
+
+---
+
+## 1. ⬜ Bagong account: "New connection" lang ang lalabas
+- Pagka-register ng account, **"New connection"** lang ang puwedeng i-file.
+- Kapag naging **registered customer** na (may CAN), saka pa lang lalabas ang ibang concern at ang **list of complaints**.
+
+**Meron na:**
+- May CAN na (`app_users.account_number`). "Registered customer" = may CAN, kaya madali nang i-check.
+
+**Ngayon:**
+- Lahat ng concern type ay puwedeng piliin ng kahit anong customer (`INCIDENT_CATEGORIES`, `frontend/src/config/modules.tsx:1166`).
+- Laging nakikita ang **Complaints** sa sidebar ng customer (`frontend/src/config/roleViews.tsx:111`).
+
+**Kulang:**
+- [ ] Kapag walang CAN: "New connection" lang ang option sa File Complaint
+- [ ] Itago ang ibang complaints o ang list hangga't walang CAN (o "New connection" lang ang makikita)
+- [ ] I-check din sa backend para hindi malusutan
+
+## 2. 🟡 "Walk-in" sa payment
+- Hindi lang GCash o online. Dapat may **Walk-in** din.
+
+**Meron na:**
+- Si Commercial o GM ay may **Record Cash** button. Ilalagay ang OR number, at magiging Paid ang bill (`RecordCashPaymentAction`, `modules.tsx:7506`).
+
+**Ngayon:**
+- Sa Submit Payment ng customer, **GCash, Maya, at Bank Transfer lang** ang nasa dropdown (`ONLINE_PAYMENT_METHODS`, `modules.tsx:7325`). May maliit na text lang na "Pay at the office".
+
+**Kulang:**
+- [ ] Option na **Walk-in** sa dropdown ng customer: walang upload ng proof, may instructions kung saan magbabayad, at hihintayin si Commercial na mag-Record Cash
+
+## 3. ⬜ Partial payment
+- Hindi lang full payment. Puwedeng **hulugan**.
+
+**Ngayon:**
+- Puwedeng i-type ang mas mababang halaga. May babala pa nga si Record Cash na "Less than the amount due". Pero **nagiging Paid pa rin ang buong bill**.
+- Isang payment lang ang kaya ng isang bill (iisang `amount_paid` sa `payments` table).
+
+**Kulang:**
+- [ ] Bagong table (o listahan) ng mga bayad bawat bill
+- [ ] Status na **Partially Paid** at **Remaining Balance**
+- [ ] Puwedeng magbayad ulit hanggang maubos ang balance (online man o walk-in)
+- [ ] Ipakita sa Transaction History ang bawat hulog
+- [ ] Desisyon: ma-g-generate ba ang CAN o maresolve ba ang complaint kahit partial pa lang ang bayad?
+
+## 4. 🟡 Date at time ng pag-file ng complaint
+
+**Meron na:**
+- May **"Filed On"** sa complaint details, pero **petsa lang, walang oras** (`dateShort`, `modules.tsx:2337`).
+
+**Kulang:**
+- [ ] Ipakita ang date **at time**. May `dateTimeText` na (`modules.tsx:4058`), gamitin lang.
+- [ ] Column na **Date Filed** sa table ng complaints
+
+## 5. ✅ Commercial titingnan ang availability ng contractor (New connection)
+- Sa New connection, titingnan muna ni **Commercial** kung **available** ang contractor, o i-a-assign muna ang contractor bago gawin.
+
+**Ginawa (commit `6dea130`):**
+- Bagong menu na **Team Availability** sa sidebar ni Commercial (`frontend/src/config/roleViews.tsx`).
+- Pareho ito ng Team Schedule ni Technical: may **calendar** at **Field Roster** na nagpapakita kung **Available, Partial, o Unavailable** ang bawat contractor at in-house team sa napiling araw. Kita rin ang weekly roster nila at ang mga Job Order bawat araw.
+- **View lang:** walang **Set Schedule** at **Set Week** (`TeamScheduleModule` na may `readOnly`, `frontend/src/views/technical/TeamScheduleModule.tsx`).
+- Sa backend, puwede nang tumingin si Commercial ng `team-schedules` (`resource.service.ts`). Si Technical pa rin lang ang puwedeng mag-edit (`writeRoles`).
+- May FAQ sa Help & Support ni Commercial kung paano tingnan ang availability.
+
+**Hindi nagbago:**
+- Si Commercial pa rin ang naglalagay ng **target completion date**. Si **Technical** pa rin ang pumipili ng contractor at schedule.
+- Bawal pa ring mag-assign ng taong may JO na sa araw na iyon o naka-No Work.
+
+**Puwedeng idagdag pa (optional, kung hihingin ng panel):**
+- [ ] Si Commercial na ang mag-a-assign o magre-reserve ng contractor sa New connection. Kailangan munang desisyunan kung si Commercial ba o si Technical ang mag-a-assign.
+- [ ] I-test sa demo: login bilang Commercial → **Team Availability** → pumili ng araw
+
+## 6. ✅ Materials ni ZS = materials ng request; may non-stock
+- Kung ano ang inilagay ni ZS na materials sa findings, iyon din ang mare-request ng contractor o in-house team.
+- Sa pag-add ng material, puwede silang maglagay ng **non-stock** (wala sa system).
+
+**Meron na:**
+- Pagkagawa ng Job Order, **automatic na may MRF** na kapareho ng required materials ni ZS, pati quantity (`createRequiredMaterialsMrf`, `backend/src/services/resource.service.ts:804`).
+- Kapag mano-mano ang MRF, naka-prefill din ang materials ni ZS.
+- Tumatanggap ang MRF ng item na **wala sa inventory** ("Custom — not in inventory", `modules.tsx:6175`). Hindi ito binabawas sa stock.
+
+**Puwedeng ayusin pa (optional):**
+- [ ] Palitan ang label na "Custom" ng **"Non-stock"** para tugma sa salita ng panel
+- [ ] I-test sa demo mula ZS findings hanggang MRF
+
+## 7. ⬜ Alisin ang verification ni Inventory sa material request
+- Hindi na kailangang i-verify ni Inventory, kasi kita naman sa system kung may stock pa.
+
+**Ngayon (`MRF_TRANSITIONS`, `resource.service.ts:831`):**
+- Team leader nag-file → **Inventory nag-verify** → GM nag-approve → Inventory nag-release
+
+**Kulang:**
+- [ ] Bagong flow: Team leader nag-file → GM nag-approve → Inventory nag-release
+- [ ] Sa approval pa rin chine-check ang stock (may `checkMrfStock` na)
+- [ ] Ayusin ang labels ("Verification" → "For GM Approval"), buttons sa Requests table, at alerts
+- [ ] Ayusin ang test (`backend/tests/mrf-workflow.test.mjs`)
+
+## 8. ⬜ I-lock ang material request pagkatapos mag-request
+- Kapag may JO na at tapos nang mag-request ang contractor o in-house team, **hindi na sila puwedeng mag-request ulit**. Sa defense, nakapag-request pa ng panibagong materials.
+
+**Ngayon:**
+- Dalawa lang ang chine-check ng backend: ongoing ang JO at team leader ang nagre-request (`resource.service.ts:1316`). **Walang limit** sa dami ng MRF bawat JO.
+
+**Kulang:**
+- [ ] Isang MRF lang bawat JO (kasama ang auto-MRF galing kay ZS). Bawal na ang pangalawa, sa backend at sa frontend (itago ang Request button).
+- [ ] **Desisyon:** kapag kulang talaga ang materials, puwede bang i-unlock ni GM? O wala nang exception?
+
+## 9. ⬜ "Log Leftover" → "Unused"
+- Parang tira-tirang pagkain daw kapag binasa ang "leftover".
+
+**Ngayon:**
+- "Log Leftovers" at "Log Leftover Materials" ang nakasulat (`modules.tsx:3816`, `:4486`, at iba pa).
+
+**Kulang:**
+- [ ] Palitan ang **mga nakikitang label** ng "Log Unused Materials" o "Unused". Ang pangalan sa database at code ay puwedeng iwan.
+
+## 10. 🟡 Monthly report
+- Report **bawat buwan**: magkano ang kinita, ano ang nilabas sa inventory, ilan ang nag-complaint, at iba pang nangyari.
+
+**Meron na (pero hiwa-hiwalay):**
+- **Transaction History**: may date range, Total Billed, Total Collected, CSV export, at print (`frontend/src/views/billing/TransactionHistory.tsx`)
+- **Inventory History**: galaw ng stock
+- **Audit Log**
+
+**Kulang:**
+- [ ] Isang **Monthly Report** na page (para kay GM): pipili ng buwan, tapos lalabas:
+  - Kita (collected) at kabuuang na-bill
+  - Materials na nilabas sa inventory (released MRF)
+  - Bilang ng complaints ayon sa type at status
+  - Job orders na natapos
+- [ ] Print o Export
+
+## 11. ⬜ Water Billing para sa registered customer
+- Makikita lang ng customer kapag **registered customer** na (may CAN).
+- Gayahin ang style ng **picture na sinend ninyo**.
+- Pareho ito ng **2.1 at 2.2 sa ASAP.md**, na hindi pa rin nagagawa.
+
+**Ngayon:**
+- **Walang kahit ano** para sa water billing. Service bills lang (galing sa complaint o JO) ang nasa My Billing.
+
+**Kulang:**
+- [ ] Table para sa water bills: billing period, consumption, amount, due date, at status
+- [ ] Sino ang maglalagay ng water bill (si Commercial ba, mano-mano?)
+- [ ] Tab na **Water Billing** sa loob ng My Billing, hiwalay sa service bills
+- [ ] **Total Unpaid**: Previous Unpaid at Latest Unpaid
+- [ ] Payment History para sa water bills
+- [ ] Itago kapag walang CAN
+- [ ] **Kailangan ang picture** para makopya ang layout
