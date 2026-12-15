@@ -12,6 +12,7 @@ import { AccountSettings } from '../views/dashboard/AccountSettings';
 import { TeamScheduleModule } from '../views/technical/TeamScheduleModule';
 import { TransactionHistory } from '../views/billing/TransactionHistory';
 import { CustomerAccountsModule } from '../views/commercial/CustomerAccountsModule';
+import { MonthlyReport } from '../views/reports/MonthlyReport';
 import {
   AdvisoriesModule,
   AssetsModule,
@@ -181,6 +182,11 @@ export const ROLE_CONFIG: Record<Role, RoleConfig> = {
       {
         id: 'advisories', label: 'Service Advisories', icon: 'megaphone', group: 'main',
         render: ({ filter }) => <AdvisoriesModule filter={filter} />,
+      },
+      {
+        // Billed and collected, materials released, complaints and finished job orders for one month.
+        id: 'monthly-report', label: 'Monthly Report', icon: 'bar-chart-3', group: 'main',
+        render: () => <MonthlyReport />,
       },
       {
         id: 'audit', label: 'Audit Log', icon: 'scroll', group: 'support',

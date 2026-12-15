@@ -1163,7 +1163,7 @@ const INCIDENT_STATUS = [
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'declined', label: 'Declined' },
 ];
-const incidentStatusLabel = (v: unknown): string =>
+export const incidentStatusLabel = (v: unknown): string =>
   INCIDENT_STATUS.find((o) => o.value === String(v ?? ''))?.label ?? titleCase(v);
 /**
  * Complaint categories and the concerns under each. `free` marks categories
@@ -1200,10 +1200,10 @@ const INCIDENT_TYPE_OPTIONS = INCIDENT_CATEGORIES.flatMap((category) =>
     .filter((type) => type.value !== 'complaint')
     .map((type) => ({ ...type, group: category.label })),
 );
-const incidentCategory = (type: unknown) =>
+export const incidentCategory = (type: unknown) =>
   INCIDENT_CATEGORIES.find((category) => category.types.some((t) => t.value === String(type ?? ''))) ??
   INCIDENT_CATEGORIES[INCIDENT_CATEGORIES.length - 1];
-const incidentTypeLabel = (type: unknown): string =>
+export const incidentTypeLabel = (type: unknown): string =>
   INCIDENT_CATEGORIES.flatMap((category) => category.types).find((t) => t.value === String(type ?? ''))?.label ?? titleCase(type);
 const URGENCY = ['low', 'medium', 'high'];
 

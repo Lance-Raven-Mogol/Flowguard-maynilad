@@ -6748,6 +6748,25 @@ input:checked + .slider:before {
 .charges-readonly-table tfoot td { border-top: 2px solid var(--line-strong); border-bottom: none; font-weight: 700; font-size: 13.5px; }
 .charges-readonly-table tfoot td.num { font-size: 15px; color: var(--text); }
 .charges-readonly-table td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+/* Monthly Report (GM) */
+.monthly-report { display: grid; gap: 18px; }
+.report-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.report-summary > div { display: grid; gap: 3px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-soft); }
+.report-summary span { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .045em; text-transform: uppercase; }
+.report-summary strong { color: var(--text); font-size: 21px; line-height: 1.25; }
+.report-summary small { color: var(--muted); font-size: 12px; }
+.report-section .detail-section-title { margin-top: 0; }
+.report-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.report-split .charges-readonly-table { min-width: 0; }
+.report-empty { color: var(--muted); font-size: 13px; margin: 4px 2px; }
+.report-note { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+.month-picker { gap: 8px; }
+.month-picker input { width: 150px; }
+.month-picker-step { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.month-picker-step:hover:not(:disabled) { background: var(--panel-soft); color: var(--text); }
+.month-picker-step:disabled { opacity: .35; cursor: default; }
+.month-picker-step svg { width: 16px; height: 16px; }
+
 .charges-sku { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--muted); background: var(--panel-soft); border-radius: 4px; padding: 1px 5px; }
 .charges-section-row td { background: var(--blue-50); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text); padding: 6px 12px; }
 

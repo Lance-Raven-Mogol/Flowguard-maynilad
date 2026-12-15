@@ -43,6 +43,15 @@ const PRINT_CSS = `
   button:not(:has(img)), select, input[type="file"] { display: none !important; }
   button:has(img) { border: 0; background: none; padding: 0; }
   .detail-section-title { font-weight: 700; font-size: 13pt; margin: 16px 0 6px; }
+  /* Monthly Report. */
+  .report-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .report-summary > div { display: grid; border: 1px solid #999; padding: 6px 8px; }
+  .report-summary span { font-size: 9pt; color: #555; text-transform: uppercase; }
+  .report-summary strong { font-size: 13pt; }
+  .report-summary small { font-size: 9pt; color: #555; }
+  .report-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .report-section { margin-bottom: 8px; }
+  .report-empty, .report-note { font-size: 10pt; color: #555; margin: 4px 0; }
   footer { margin-top: 16px; font-size: 9pt; color: #777; }
   @page { margin: 12mm; }
   /* Investigation Form — filled in by hand on site. */

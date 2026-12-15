@@ -1,7 +1,7 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-15**. Tapos na ang #5, #2, at #4.
+Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, at #10.
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
@@ -16,18 +16,18 @@ Huling update: **2026-12-15**. Tapos na ang #5, #2, at #4.
 | 7 | Alisin ang verification ni Inventory sa material request | ⬜ | Katamtaman |
 | 8 | I-lock ang material request pagkatapos mag-request | ⬜ | Katamtaman |
 | 9 | "Log Leftover" → "Unused" | ⬜ | Madali |
-| 10 | Monthly report (kita, inventory, complaints) | 🟡 | Katamtaman |
+| 10 | Monthly report (kita, inventory, complaints) | ✅ | — |
 | 11 | Water Billing para sa registered customer | ⬜ | Mabigat |
 
 ## Buod
 
-- **Tapos na:** #2, #4, #5, at #6. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Tapos na:** #2, #4, #5, #6, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
 - **Madaling gawin (mabilis matapos):** #9, #1
-- **Katamtaman:** #7, #8, #10
+- **Katamtaman:** #7, #8
 - **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
 - **Kailangan munang desisyunan bago gawin:** #8 (may exception ba kapag kulang talaga ang materials), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
 
-**Mungkahing pagkakasunod:** 9 → 1 → 7 → 8 → 10 → 3 → 11
+**Mungkahing pagkakasunod:** 9 → 1 → 7 → 8 → 3 → 11
 
 ---
 
@@ -150,21 +150,23 @@ Huling update: **2026-12-15**. Tapos na ang #5, #2, at #4.
 **Kulang:**
 - [ ] Palitan ang **mga nakikitang label** ng "Log Unused Materials" o "Unused". Ang pangalan sa database at code ay puwedeng iwan.
 
-## 10. 🟡 Monthly report
+## 10. ✅ Monthly report
 - Report **bawat buwan**: magkano ang kinita, ano ang nilabas sa inventory, ilan ang nag-complaint, at iba pang nangyari.
 
-**Meron na (pero hiwa-hiwalay):**
-- **Transaction History**: may date range, Total Billed, Total Collected, CSV export, at print (`frontend/src/views/billing/TransactionHistory.tsx`)
-- **Inventory History**: galaw ng stock
-- **Audit Log**
+**Ginawa:**
+- Bagong menu na **Monthly Report** sa sidebar ni GM (`frontend/src/views/reports/MonthlyReport.tsx`, `roleViews.tsx`).
+- Pipili ng **buwan** (may ‹ › para sa nakaraan at susunod na buwan). Sa itaas, may buod: Total Collected, Total Billed, Materials Released, Complaints Filed, at Job Orders Completed.
+- **Billing & Collections:** mga bill na in-issue ngayong buwan, mga nakolekta (hiwalay ang online at walk-in cash), at mga bill ngayong buwan na hindi pa bayad. Ang "collected" ay ayon sa petsa ng bayad (`paid_date`), kaya kasama ang mga bill na galing sa nakaraang buwan.
+- **Materials Released:** lahat ng MRF na na-release ngayong buwan (`released_at`). Pinagsama bawat material, may quantity at cost (FIFO). "Non-stock" ang nakalagay sa mga custom item.
+- **Complaints Filed:** bilang ayon sa category at concern, at ayon sa status (kung ano ang status ngayon).
+- **Job Orders Completed:** ref, title, team, team leader, petsa ng pagkatapos, at kaugnay na complaint. Ang petsa ay galing sa audit log, kung kailan ginawang Completed.
+- **Print** at **Export CSV** para sa napiling buwan.
+- Hindi kasama ang mga naka-archive.
 
-**Kulang:**
-- [ ] Isang **Monthly Report** na page (para kay GM): pipili ng buwan, tapos lalabas:
-  - Kita (collected) at kabuuang na-bill
-  - Materials na nilabas sa inventory (released MRF)
-  - Bilang ng complaints ayon sa type at status
-  - Job orders na natapos
-- [ ] Print o Export
+**Puwedeng idagdag pa (optional):**
+- [ ] Kung lagpas 1,000 ang audit log entries, baka hindi na makuha ang eksaktong petsa ng mga lumang JO. Sa ganoong kaso, ang schedule date ang ipinapakita, may `*` at paliwanag.
+- [ ] Ipakita rin kay Commercial (sa ngayon, kay GM lang)
+- [ ] I-test sa demo: GM → Monthly Report → piliin ang buwan → Print at Export CSV
 
 ## 11. ⬜ Water Billing para sa registered customer
 - Makikita lang ng customer kapag **registered customer** na (may CAN).
