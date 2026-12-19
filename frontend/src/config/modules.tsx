@@ -75,6 +75,18 @@ const isMrfRow = (row: EntityRow): boolean => (String(row.request_type ?? '').tr
 /** Status label for any request row — MRFs use their workflow step names. */
 const requestStatusLabel = (row: EntityRow): string =>
   isMrfRow(row) ? MRF_STATUS_LABEL[String(row.status)] ?? titleCase(row.status) : workflowStatusLabel(row.status);
+/**
+ * A job order gets one MRF (the backend enforces it). Returns that MRF, if
+ * filed — a rejected or archived one does not count, so the team can file again.
+ */
+const activeMrfFor = (requests: EntityRow[], jobOrderRef: unknown): EntityRow | undefined => {
+  const ref = String(jobOrderRef ?? '').trim().toUpperCase();
+  if (!ref) return undefined;
+  return requests.find((r) =>
+    isMrfRow(r) && !r.archived && String(r.status) !== 'rejected' &&
+    String(r.job_order_ref ?? '').trim().toUpperCase() === ref,
+  );
+};
 
 interface MrfItem { material_sku: string; material_name: string; quantity: number; unit: string; }
 /** The materials on a request — its `items` list, or the legacy single-item fields. */
@@ -4423,6 +4435,7 @@ function JobOrderMaterialsButton({ row, onReload }: { row: EntityRow; onReload: 
     await onReload();
     void loadMrfs();
   };
+  const requestedMrf = activeMrfFor(mrfs, row.ref_code);
 
   return (
     <>
@@ -4489,11 +4502,19 @@ function JobOrderMaterialsButton({ row, onReload }: { row: EntityRow; onReload: 
             </div>
           )}
 
-          {/* Actions */}
-          {canRequest && isActive && (
-            <div className="jo-mrf-actions">
-              <ActionButton label="Request Materials" icon="hammer" onClick={() => setReqOpen(true)} />
-            </div>
+          {/* Actions — one material request per job order */}
+          {canRequest && isActive && !mrfsLoading && (
+            requestedMrf ? (
+              <p className="mrf-once-note">
+                Materials have already been requested for this job order ({String(requestedMrf.ref_code ?? 'MRF')}).
+                Only one material request is allowed per job order.
+              </p>
+            ) : (
+              <div className="jo-mrf-actions">
+                <p className="mrf-once-note">You can request materials only once for this job order. Include everything the job needs.</p>
+                <ActionButton label="Request Materials" icon="hammer" onClick={() => setReqOpen(true)} />
+              </div>
+            )
           )}
           {canReturn && (
             <div style={{ marginTop: 12 }}>
@@ -5694,10 +5715,11 @@ function RequestForm({
     (m) => !m.archived && m.status !== 'defective' && usableStock(m) > 0,
   );
   // Active job orders available to link to an MRF — team leaders only see the
-  // job orders they lead.
+  // job orders they lead. A job order that already has its one MRF is left out.
   const activeJobOrders = stats.jobOrders.filter((j) =>
     ['pending', 'in_progress'].includes(String(j.status)) &&
-    (!isFieldTeam || String(j.team_leader ?? '').trim().toLowerCase() === user!.fullName.trim().toLowerCase()),
+    (!isFieldTeam || String(j.team_leader ?? '').trim().toLowerCase() === user!.fullName.trim().toLowerCase()) &&
+    !activeMrfFor(stats.materialRequests, j.ref_code),
   );
   const supplierOptions = useSupplierOptions();
 
@@ -5757,6 +5779,8 @@ function RequestForm({
   }, [form.job_order_ref, form.request_type, stats.jobOrders, stats.incidents, stats.materialRequests]);
   const stockOf = (sku: string) => (sku ? inventory.find((m) => String(m.sku) === sku) : undefined);
   const [saving, setSaving] = useState(false);
+  // A job order gets one MRF, so it is confirmed before it is filed.
+  const [confirming, setConfirming] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -5784,12 +5808,18 @@ function RequestForm({
     return null;
   };
 
+  const isOneTimeMrf = isMrf && form.job_order_ref.trim() !== '';
+
   const save = async () => {
     if (isMrf) {
       const problem = validateMrf();
       if (problem) return notify(problem, 'error');
     } else if (!form.material_name.trim()) {
       return notify('Item name is required.', 'error');
+    }
+    if (isOneTimeMrf && !confirming) {
+      setConfirming(true);
+      return;
     }
     setSaving(true);
     try {
@@ -5854,8 +5884,50 @@ function RequestForm({
     }
   };
 
+  // Last step before a one-time MRF is filed: make sure nothing is missing.
+  if (confirming) {
+    return (
+      <Modal
+        title={`Submit Material Request — ${form.job_order_ref.trim()}`}
+        open
+        wide
+        onClose={() => setConfirming(false)}
+        closeText="Go Back"
+        onSubmit={() => void save()}
+        submitText="Yes, Submit Request"
+        submitting={saving}
+      >
+        <p className="mrf-once-note" style={{ marginTop: 0 }}>
+          <strong>This is a one-time request.</strong> After you submit, you can no longer request more materials
+          for {form.job_order_ref.trim()}. Check that every material and quantity below is complete. Click
+          {' '}<strong>Go Back</strong> to add or change anything.
+        </p>
+        <p className="detail-section-title">Materials ({items.length})</p>
+        <ul className="mrf-confirm-list">
+          {items.map((item) => {
+            const unit = String(stockOf(item.sku)?.unit ?? '');
+            return (
+              <li key={item.key}>
+                {item.name.trim()} × {item.quantity}{unit ? ` ${unit}` : ''}
+                {!item.sku && ' (not in inventory)'}
+              </li>
+            );
+          })}
+        </ul>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal title={lockedJobOrderRef ? `Request Materials — ${lockedJobOrderRef}` : 'New Request'} open wide={isMrf} onClose={onClose} onSubmit={save} submitText="Submit" submitting={saving}>
+    <Modal
+      title={lockedJobOrderRef ? `Request Materials — ${lockedJobOrderRef}` : 'New Request'}
+      open
+      wide={isMrf}
+      onClose={onClose}
+      onSubmit={save}
+      submitText={isOneTimeMrf ? 'Review & Submit' : 'Submit'}
+      submitting={saving}
+    >
       {/* Request type switcher */}
       {canUseMrf && !lockedJobOrderRef && (
         <div className="form-group">
@@ -5878,11 +5950,16 @@ function RequestForm({
               <small style={{ display: 'block', marginTop: 6, color: 'var(--muted)' }}>Linked to this job order.</small>
             </>
           ) : (
-            <JobOrderCombobox
-              jobOrders={activeJobOrders}
-              value={form.job_order_ref}
-              onChange={(ref) => setForm((f) => ({ ...f, job_order_ref: ref }))}
-            />
+            <>
+              <JobOrderCombobox
+                jobOrders={activeJobOrders}
+                value={form.job_order_ref}
+                onChange={(ref) => setForm((f) => ({ ...f, job_order_ref: ref }))}
+              />
+              <small style={{ display: 'block', marginTop: 6, color: 'var(--muted)' }}>
+                Job orders that already have a material request are not listed. Only one request is allowed per job order.
+              </small>
+            </>
           )}
         </div>
       )}
@@ -5891,6 +5968,12 @@ function RequestForm({
       {isMrf && (
         <div className="form-group">
           <label>Materials</label>
+          {isOneTimeMrf && (
+            <p className="mrf-once-note">
+              <strong>One-time request:</strong> you can request materials only once for this job order.
+              Add every material the job needs before you submit.
+            </p>
+          )}
           {prefilledFrom && prefilledFrom === form.job_order_ref.trim() && (
             <p className="required-materials-note">
               Filled in from the Zone Specialist's required materials for {prefilledFrom}. Adjust the quantities if needed.

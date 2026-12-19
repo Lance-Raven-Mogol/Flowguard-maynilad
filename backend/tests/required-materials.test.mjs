@@ -109,6 +109,14 @@ test('creating the job order auto-files an MRF with the required materials, visi
   assert.equal((await resourceService.list('material-requests', leader)).length, 0);
   table('job_orders')[0].team_leader = 'Lea Leader';
   assert.equal((await resourceService.list('material-requests', leader)).length, 1);
+
+  // It is the job order's one MRF — the team leader cannot file a second.
+  table('job_orders')[0].status = 'in_progress';
+  await assert.rejects(
+    resourceService.create('material-requests', leader, { request_type: 'mrf', job_order_ref: jo.ref_code, items: [{ material_sku: 'SKU-00002', quantity: 1 }] }),
+    /already been requested.*Only one material request is allowed per job order/,
+  );
+  assert.equal(table('material_requests').length, 1);
 });
 
 test('no MRF is filed when the complaint has no required materials', async () => {

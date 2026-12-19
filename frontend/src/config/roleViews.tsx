@@ -282,7 +282,7 @@ export const ROLE_CONFIG: Record<Role, RoleConfig> = {
       },
       faqView('support', 'Field Support', 'help-circle', 'Technical Field Support', [
         { q: 'How do I update a job order?', a: "In 'Job Orders' use the status dropdown to move a job from Ongoing → In Progress → Completed, or edit its details." },
-        { q: 'How do I request materials?', a: "In 'Requests' click 'New Request', choose the job order, and add every material you need on one MRF. It goes to the General Manager for approval, then to the Inventory Officer for release." },
+        { q: 'How do I request materials?', a: "In 'Requests' click 'New Request', choose the job order, and add every material you need on one MRF. A job order can have only one material request, so include everything before you submit. It goes to the General Manager for approval, then to the Inventory Officer for release." },
         { q: 'Safety protocol for main line repairs', a: 'Cordon off the area and confirm with the zone specialist that water flow is isolated at the nearest main valve before excavation.' },
       ]),
       settings(),
@@ -336,7 +336,7 @@ export const ROLE_CONFIG: Record<Role, RoleConfig> = {
       },
       faqView('support', 'Field Support', 'help-circle', 'Contractor Field Support', [
         { q: 'How do I update a job order?', a: "In 'Job Orders', use the status dropdown to move a job from Pending → In Progress → Completed. You can also add notes or update the assigned team details." },
-        { q: 'How do I request materials?', a: "As team leader, open the job order and click 'Materials' → 'Request Materials' (or 'New Request' in 'Material Requests'). Add every material you need on one MRF. The General Manager checks the stock and approves, then the Inventory Officer releases the materials." },
+        { q: 'How do I request materials?', a: "As team leader, open the job order and click 'Materials' → 'Request Materials' (or 'New Request' in 'Material Requests'). Add every material you need on one MRF. You can request materials only once per job order (unless the General Manager rejects the request), so include everything before you submit. The General Manager checks the stock and approves, then the Inventory Officer releases the materials." },
         { q: 'How do I register an installed asset?', a: "In 'Asset Registry', click 'Register Asset'. Enter the asset name, type, location, and the installation date. The system will begin tracking its health score from that date." },
         { q: 'What is the Asset Health Score?', a: "The health score (0–100) is automatically calculated based on the asset's age relative to its expected lifespan and its reported condition. It updates every time the asset record is viewed." },
       ]),
@@ -366,7 +366,7 @@ export const ROLE_CONFIG: Record<Role, RoleConfig> = {
       },
       faqView('support', 'Field Support', 'help-circle', 'In-house Team Field Support', [
         { q: 'How do I update a job order?', a: "In 'Job Orders', use the status dropdown to move a job from Pending → In Progress → Completed. You can also add notes or update the assigned team details." },
-        { q: 'How do I request materials?', a: "As team leader, open the job order and click 'Materials' → 'Request Materials' (or 'New Request' in 'Material Requests'). Add every material you need on one MRF. The General Manager checks the stock and approves, then the Inventory Officer releases the materials." },
+        { q: 'How do I request materials?', a: "As team leader, open the job order and click 'Materials' → 'Request Materials' (or 'New Request' in 'Material Requests'). Add every material you need on one MRF. You can request materials only once per job order (unless the General Manager rejects the request), so include everything before you submit. The General Manager checks the stock and approves, then the Inventory Officer releases the materials." },
         { q: 'How do I register an installed asset?', a: "In 'Asset Registry', click 'Register Asset'. Enter the asset name, type, location, and the installation date. The system will begin tracking its health score from that date." },
         { q: 'What is the Asset Health Score?', a: "The health score (0–100) is automatically calculated based on the asset's age relative to its expected lifespan and its reported condition. It updates every time the asset record is viewed." },
       ]),

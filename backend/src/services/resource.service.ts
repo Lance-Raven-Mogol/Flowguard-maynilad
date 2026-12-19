@@ -801,10 +801,10 @@ const asMrfItems = (list: unknown): MrfItem[] =>
   }));
 
 /**
- * A complaint's Required Materials become the job order's first MRF as soon
+ * A complaint's Required Materials become the job order's MRF as soon
  * as the job order is created, so nobody files them by hand. It follows the
- * normal MRF workflow (Inventory verifies → GM approves → Inventory releases)
- * and the job order's team leader sees it once assigned.
+ * normal MRF workflow (GM approves → Inventory releases), the job order's team
+ * leader sees it once assigned, and it is the job order's one MRF.
  */
 async function createRequiredMaterialsMrf(jobOrder: Row, user: PublicUser): Promise<void> {
   const incidentRef = String(jobOrder.incident_ref ?? '').trim();
@@ -1336,6 +1336,14 @@ export const resourceService = {
           if (['contractor', 'inhouse-team'].includes(user.role) && !isLeader) {
             throw forbidden('Only the team leader of this job order can request its materials.');
           }
+          // One MRF per job order, the auto-filed Required Materials one included.
+          // A rejected (or archived) request does not count, so the team can file again.
+          const existing = (await repo.findRowsBy('material_requests', 'job_order_ref', jobOrderRef))
+            .find((r) => isMrf(r) && !r.archived && String(r.status ?? '') !== 'rejected');
+          if (existing) {
+            throw conflict(`Materials have already been requested for ${jobOrderRef} (${String(existing.ref_code ?? 'MRF')}). Only one material request is allowed per job order.`);
+          }
+          values.job_order_ref = jobOrderRef;
         } else if (['contractor', 'inhouse-team'].includes(user.role)) {
           throw badRequest('Select the job order these materials are for.');
         }

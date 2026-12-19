@@ -1,7 +1,7 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, at #7.
+Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, at #8.
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
@@ -14,20 +14,20 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, at #7.
 | 5 | Commercial makikita ang availability ng contractor (New connection) | ✅ | — |
 | 6 | Materials ni ZS = materials ng request, puwede mag-add ng non-stock | ✅ | — |
 | 7 | Alisin ang verification ni Inventory sa material request | ✅ | — |
-| 8 | I-lock ang material request pagkatapos mag-request | ⬜ | Katamtaman |
+| 8 | I-lock ang material request pagkatapos mag-request | ✅ | — |
 | 9 | "Log Leftover" → "Unused" | ✅ | — |
 | 10 | Monthly report (kita, inventory, complaints) | ✅ | — |
 | 11 | Water Billing para sa registered customer | ⬜ | Mabigat |
 
 ## Buod
 
-- **Tapos na:** #1, #2, #4, #5, #6, #7, #9, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Tapos na:** #1, #2, #4, #5, #6, #7, #8, #9, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
 - **Madaling gawin (mabilis matapos):** wala na
-- **Katamtaman:** #8
+- **Katamtaman:** wala na
 - **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
-- **Kailangan munang desisyunan bago gawin:** #8 (may exception ba kapag kulang talaga ang materials), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
+- **Kailangan munang desisyunan bago gawin:** #3 (ma-g-generate ba ang CAN o maresolve ba ang complaint kahit partial pa lang ang bayad), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
 
-**Mungkahing pagkakasunod:** 8 → 3 → 11
+**Mungkahing pagkakasunod:** 3 → 11
 
 ---
 
@@ -154,15 +154,32 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, at #7.
 **Puwedeng idagdag pa (optional):**
 - [ ] I-test sa demo: team leader → Request Materials → GM → Requests → **Review & Approve** → Inventory → **Release**
 
-## 8. ⬜ I-lock ang material request pagkatapos mag-request
+## 8. ✅ I-lock ang material request pagkatapos mag-request
 - Kapag may JO na at tapos nang mag-request ang contractor o in-house team, **hindi na sila puwedeng mag-request ulit**. Sa defense, nakapag-request pa ng panibagong materials.
 
-**Ngayon:**
-- Dalawa lang ang chine-check ng backend: ongoing ang JO at team leader ang nagre-request (`resource.service.ts:1316`). **Walang limit** sa dami ng MRF bawat JO.
+**Desisyon:** walang exception. Hindi ito maa-unlock ni GM. May confirmation bago i-submit para alam ng team na isang beses lang puwedeng mag-request.
 
-**Kulang:**
-- [ ] Isang MRF lang bawat JO (kasama ang auto-MRF galing kay ZS). Bawal na ang pangalawa, sa backend at sa frontend (itago ang Request button).
-- [ ] **Desisyon:** kapag kulang talaga ang materials, puwede bang i-unlock ni GM? O wala nang exception?
+**Ginawa:**
+- **Isang material request lang bawat JO**, kasama ang automatic na request galing sa materials ni ZS. Kapag may request na, tatanggihan ng backend ang pangalawa: "Materials have already been requested for JO-… (MRF-…). Only one material request is allowed per job order." Kasama rito si GM (`resource.service.ts`, sa pag-create ng `material-requests`).
+- **Kapag na-reject ni GM** ang request, puwede ulit mag-request para sa JO na iyon, para hindi maiwan ang JO nang walang materials. Hindi rin binibilang ang naka-archive.
+- **Sa Materials ng JO:**
+  - Kapag wala pang request: may paalala na isang beses lang puwedeng mag-request, kasama ang **Request Materials** button.
+  - Kapag may request na: nakatago na ang button. Ang nakalagay: "Materials have already been requested for this job order (MRF-…)" (`JobOrderMaterialsButton`, `frontend/src/config/modules.tsx`).
+- **Sa request form:**
+  - May babalang **"One-time request"** sa itaas ng listahan ng materials. **Review & Submit** na ang button.
+  - **Confirmation bago i-submit:** lalabas ang listahan ng lahat ng materials at quantity, kasama ang babalang hindi na puwedeng mag-request ulit. **Yes, Submit Request** para ituloy, o **Go Back** para magdagdag o magbago (`RequestForm`).
+  - Sa **New Request** (Requests page), hindi na ipinapakita sa pagpipilian ang mga JO na may request na.
+- **FAQ:** idinagdag ang one-time rule sa FAQ ni Technical, Contractor, at In-house team (`roleViews.tsx`).
+- **Walang database migration.**
+- May test: `backend/tests/mrf-workflow.test.mjs` (one MRF per JO, pati kapag na-reject) at `backend/tests/required-materials.test.mjs` (hindi na makakapag-request kapag may auto-request galing kay ZS). Pasado ang lahat ng test sa MRF at required materials.
+
+**Paalala:**
+- Kapag may required materials si ZS, ang automatic na request na iyon na ang **nag-iisang** request ng JO. Hindi na makakapag-request ang team leader maliban kung i-reject ito ni GM.
+- Ang MRF na walang JO (puwede kay GM, Technical, at Inventory) ay walang lock.
+
+**Puwedeng idagdag pa (optional, kung hihingin ng panel):**
+- [ ] I-unlock ni GM ang JO para sa isa pang request kapag kulang talaga ang materials
+- [ ] I-test sa demo: team leader → JO → Materials → Request Materials → Review & Submit → Yes, Submit Request → dapat mawala na ang Request Materials button
 
 ## 9. ✅ "Log Leftover" → "Unused"
 - Parang tira-tirang pagkain daw kapag binasa ang "leftover".

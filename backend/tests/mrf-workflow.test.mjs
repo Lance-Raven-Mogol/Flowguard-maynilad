@@ -36,17 +36,24 @@ function seed() {
     { id: 'm1', sku: 'SKU-00001', name: 'PVC Pipe 50mm', unit: 'pcs', quantity: 20, min_level: 5, status: 'in_stock' },
     { id: 'm2', sku: 'SKU-00002', name: 'Gate Valve', unit: 'pcs', quantity: 3, min_level: 1, status: 'in_stock' },
   );
-  table('job_orders').push({ id: 'jo1', ref_code: 'JO-2026-001', status: 'in_progress', team_leader: 'Lea Leader' });
+  table('job_orders').push(
+    { id: 'jo1', ref_code: 'JO-2026-001', status: 'in_progress', team_leader: 'Lea Leader' },
+    { id: 'jo2', ref_code: 'JO-2026-002', status: 'in_progress', team_leader: 'Lea Leader' },
+  );
 }
 
 const fileMrf = (by = leader, items = [
   { material_sku: 'SKU-00001', quantity: 4 },
   { material_sku: 'SKU-00002', quantity: 2 },
   { material_name: 'Teflon tape', quantity: 1 },
-]) => resourceService.create('material-requests', by, { request_type: 'mrf', job_order_ref: 'JO-2026-001', items, status: 'approved' });
+], jobOrderRef = 'JO-2026-001') => resourceService.create('material-requests', by, { request_type: 'mrf', job_order_ref: jobOrderRef, items, status: 'approved' });
 
 test('team leader files one MRF with several materials', async () => {
   seed();
+  await assert.rejects(fileMrf(other), /Only the team leader/);
+  await assert.rejects(fileMrf(leader, [{ material_sku: 'SKU-00001', quantity: 0 }]), /quantity greater than 0/);
+  await assert.rejects(fileMrf(leader, [{ material_sku: 'SKU-99999', quantity: 1 }]), /No active inventory item/);
+
   const mrf = await fileMrf(leader, [
     { material_sku: 'SKU-00001', material_name: 'wrong name', quantity: 4 },
     { material_sku: 'SKU-00001', quantity: 1 },
@@ -59,10 +66,25 @@ test('team leader files one MRF with several materials', async () => {
     ['SKU-00002', 'Gate Valve', 2],
   ]);
   assert.equal(mrf.material_name, 'PVC Pipe 50mm +1 more');
+});
 
-  await assert.rejects(fileMrf(other), /Only the team leader/);
-  await assert.rejects(fileMrf(leader, [{ material_sku: 'SKU-00001', quantity: 0 }]), /quantity greater than 0/);
-  await assert.rejects(fileMrf(leader, [{ material_sku: 'SKU-99999', quantity: 1 }]), /No active inventory item/);
+test('one material request per job order; a rejected one does not count', async () => {
+  seed();
+  const first = await fileMrf();
+  await assert.rejects(fileMrf(), /already been requested for JO-2026-001 .*Only one material request is allowed per job order/);
+  await assert.rejects(fileMrf(gm), /already been requested/, 'the GM is held to it too');
+  await resourceService.update('material-requests', gm, first.id, { status: 'approved' });
+  await assert.rejects(fileMrf(), /already been requested/, 'still locked once approved');
+  await fileMrf(leader, undefined, 'JO-2026-002'); // another job order is not affected
+  assert.equal(table('material_requests').length, 2);
+
+  // A rejected request frees the job order for a new one.
+  seed();
+  const rejected = await fileMrf();
+  await resourceService.update('material-requests', gm, rejected.id, { status: 'rejected' });
+  const again = await fileMrf();
+  assert.equal(again.status, 'pending');
+  await assert.rejects(fileMrf(), /already been requested/);
 });
 
 test('GM approves (stock deducted) → inventory releases — no stock verification step', async () => {
@@ -112,10 +134,10 @@ test('a request verified under the old flow still goes to the GM', async () => {
   assert.equal(old.status, 'approved');
   assert.equal(table('materials').find((m) => m.id === 'm1').quantity, 18);
 
-  const other = await fileMrf(leader, [{ material_sku: 'SKU-00001', quantity: 1 }]);
-  Object.assign(other, { status: 'verified' });
-  await resourceService.update('material-requests', gm, other.id, { status: 'rejected' });
-  assert.equal(other.status, 'rejected');
+  const second = await fileMrf(leader, [{ material_sku: 'SKU-00001', quantity: 1 }], 'JO-2026-002');
+  Object.assign(second, { status: 'verified' });
+  await resourceService.update('material-requests', gm, second.id, { status: 'rejected' });
+  assert.equal(second.status, 'rejected');
 });
 
 test('inventory officer sees every MRF; leaders see only their own', async () => {
