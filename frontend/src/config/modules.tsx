@@ -8258,7 +8258,7 @@ export function BillingModule({ filter, navigate }: ModuleProps) {
         <LiveModule
           entity="payments" title={customer ? 'My Billing' : 'Billing'} createLabel="Issue Final Bill"
           columns={columns} fields={customer ? [] : fields} canWrite={!customer} filter={filter} archivable={!customer}
-          tableClassName="billing-table"
+          tableClassName={customer ? 'billing-table bills-customer' : 'billing-table bills-staff'}
           rowFilter={customer ? (r) => !isWaterBill(r) : (r) => !isWaterBill(r) && !movedToHistory(r)}
           renderCreate={!customer ? ({ reload }) => <BillingControls onCreated={reload} profiles={profiles} onPaymentOptions={navigate ? () => navigate('payment-options') : undefined} onTransactions={navigate ? () => navigate('transactions') : undefined} /> : undefined}
           metrics={(rows) => [
@@ -8406,7 +8406,7 @@ function WaterBillsModule({ filter, navigate, profiles }: { filter: string; navi
     { header: 'Consumption', cell: (r) => cubicMeters(r.consumption) },
     { header: 'Amount', cell: (r) => money(r.amount) },
     { header: 'Due Date', cell: (r) => dateShort(r.due_date) },
-    { header: 'Paid Via', cell: paidVia },
+    // No Paid Via column here, so the table fits; how it was paid is in View.
     { header: 'Status', cell: (r) => ({ ...statusCell(r.status), text: billingStatusLabel(r.status) }) },
   ];
   // Corrections only: the customer and the month a bill is for never change.
@@ -8420,7 +8420,7 @@ function WaterBillsModule({ filter, navigate, profiles }: { filter: string; navi
     <LiveModule
       entity="payments" title="Water Bills" createLabel="Issue Water Bill"
       columns={columns} fields={fields} canWrite filter={filter} archivable
-      tableClassName="billing-table"
+      tableClassName="billing-table water-bills"
       rowFilter={(r) => isWaterBill(r) && !movedToHistory(r)}
       renderCreate={({ reload }) => (
         <div className="panel-head-actions">
@@ -8557,13 +8557,13 @@ function WaterBillingPanel({ filter }: { filter: string }) {
         <DataTable
           table={statement}
           filter={filter}
-          className="billing-table"
+          className="billing-table water-statement"
           actionLabel="Bill"
           renderActions={(month) => { const bill = billOf.get(month); return bill ? <CustomerBillingAction c={actionsOf(bill)} /> : null; }}
         />
       )}
       <PanelHead title="Payment History" />
-      <DataTable table={history} filter={filter} className="billing-table" />
+      <DataTable table={history} filter={filter} className="billing-table water-history" />
     </>
   );
 }

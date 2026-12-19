@@ -3663,17 +3663,41 @@ td strong {
 /* (incidents-table layout defined above with inventory and job-orders) */
 
 
-.billing-table table { table-layout: fixed; min-width: 900px; }
-.billing-table th:nth-child(1) { width: 115px; }
-.billing-table th:nth-child(2) { width: 180px; }
-.billing-table th:nth-child(3) { width: 145px; }
-.billing-table th:nth-child(4) { width: 125px; }
-.billing-table th:nth-child(5) { width: 125px; }
-.billing-table th:nth-child(6) { width: 155px; }
-.billing-table th:last-child { width: 230px; }
-.billing-table td { height: 58px; max-height: 58px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.billing-table td > *:not(.action-group) { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.billing-table .action-group { flex-wrap: nowrap; white-space: nowrap; }
+/* Billing tables: fixed columns that scroll sideways only on narrow screens, like
+   the other dense tables. Each billing table has its own column widths (below):
+   one shared set cannot fit tables with different columns. Text stays on one
+   line; the Status pill and the action buttons are never clipped (buttons wrap). */
+.billing-table table { table-layout: fixed; }
+.billing-table td { height: 58px; white-space: nowrap; }
+.billing-table td > .table-cell-value { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.billing-table .status { white-space: nowrap; }
+
+/* Billing → Service Bills (Commercial / GM). The Action column takes the rest:
+   two buttons a line on a narrow screen, all on one line on a wide one. */
+.bills-staff table { min-width: 1110px; }
+.bills-staff th:nth-child(1) { width: 105px; } /* Ref */
+.bills-staff th:nth-child(2) { width: 150px; } /* Customer */
+.bills-staff th:nth-child(3) { width: 110px; } /* Service Ref */
+.bills-staff th:nth-child(4) { width: 115px; } /* Amount */
+.bills-staff th:nth-child(5) { width: 105px; } /* Due Date */
+.bills-staff th:nth-child(6) { width: 135px; } /* Paid Via */
+.bills-staff th:nth-child(7) { width: 160px; } /* Status */
+
+/* Billing → Water Bills (Commercial / GM). The Action column takes the rest. */
+.water-bills table { min-width: 1110px; }
+.water-bills th:nth-child(1) { width: 100px; } /* Ref */
+.water-bills th:nth-child(2) { width: 130px; } /* Customer */
+.water-bills th:nth-child(3) { width: 90px; }  /* CAN */
+.water-bills th:nth-child(4) { width: 90px; }  /* Billing Period */
+.water-bills th:nth-child(5) { width: 105px; } /* Consumption */
+.water-bills th:nth-child(6) { width: 105px; } /* Amount */
+.water-bills th:nth-child(7) { width: 100px; } /* Due Date */
+.water-bills th:nth-child(8) { width: 160px; } /* Status */
+
+/* My Billing (customer): Service Bills, the Water Billing statement and its
+   Payment History. Few short columns, so the browser spreads them by content
+   instead of one column taking all the extra space. */
+.bills-customer table, .water-statement table, .water-history table { table-layout: auto; min-width: 860px; }
 
 .billing-amount-card {
   display: grid;
