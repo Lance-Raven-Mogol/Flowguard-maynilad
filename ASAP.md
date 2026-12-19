@@ -10,8 +10,8 @@ Na-check laban sa code noong **2026-11-28** (commit `ef427ed`).
 | 1.1 | Pag-expire ng account pagkalipas ng 2 buwan | ✅ |
 | 1.2 | Pagbuo ng CAN pagkabayad ng Application Fee | ✅ |
 | 1.3 | "GOOD MORNING [CAN]" na greeting | ✅ |
-| 2.1 | Hiwalay na Water Billing sa loob ng My Billing | ⬜ |
-| 2.2 | Water Billing lalabas lang pagkabayad ng Application Fee | ⬜ |
+| 2.1 | Hiwalay na Water Billing sa loob ng My Billing | ✅ |
+| 2.2 | Water Billing lalabas lang pagkabayad ng Application Fee | ✅ |
 | 2.3 | "Bill to" para lang sa registered customers | ✅ |
 | 3.1 | Cost Breakdown na si Commercial ang gumagawa | ✅ |
 | 4.1 | Purchase Order Number sa restocking | ✅ |
@@ -65,23 +65,23 @@ Na-check laban sa code noong **2026-11-28** (commit `ef427ed`).
 
 ## 2. Billing
 
-### 2.1 ⬜ Hiwalay na Water Billing sa loob ng My Billing
+### 2.1 ✅ Hiwalay na Water Billing sa loob ng My Billing
 - Ang **Billing Period, Consumption, Amount, Total Unpaid, at Payment History** (yung nasa picture) ay para sa **Water Billing** ng customer.
 - Nasa loob pa rin ito ng **My Billing**, pero **nakahiwalay**. Huwag pagsamahin.
 - Sa **Total Unpaid**, ipakita ang **Previous Unpaid** at **Latest Unpaid**.
 
 **Meron na:** Ang My Billing (`frontend/src/config/modules.tsx:7010`, `BillingModule`) ay para lang sa **service bills**, ibig sabihin final bills mula sa incident o job order. May Transaction History (`frontend/src/views/billing/TransactionHistory.tsx`). Ang "Unpaid" metric ay **bilang** ng bills, hindi halaga.
-**Kulang:**
-- [ ] Table o record para sa water bills (billing period, consumption, amount)
-- [ ] Hiwalay na section o tab na "Water Billing" sa loob ng My Billing
-- [ ] Total Unpaid na may **Previous Unpaid** at **Latest Unpaid**
-- [ ] Payment History para sa water bills
+**Ginawa (2026-12-19, kasama ng panel feedback #11 sa PANEL-FEEDBACK.md):**
+- [x] Water bills sa `payments` table (`bill_type = 'water'`, `billing_period`, `consumption`, CAN). Si Commercial ang nag-i-issue: Billing → Water Bills → Issue Water Bill.
+- [x] Hiwalay na tab na "Water Billing" sa loob ng My Billing, katabi ng "Service Bills"
+- [x] Total Unpaid na may **Previous Unpaid** at **Latest Unpaid**
+- [x] Payment History para sa water bills
 
-### 2.2 ⬜ Lalabas lang ang Water Billing pagkabayad ng Application Fee
+### 2.2 ✅ Lalabas lang ang Water Billing pagkabayad ng Application Fee
 - Hindi pa makikita ang Water Billing hangga't hindi nababayaran ang **application fee**.
 
-**Kulang:**
-- [ ] Itago ang Water Billing hangga't wala pang CAN o hindi pa bayad ang Application Fee (nakadepende sa 1.2 at 2.1)
+**Ginawa (2026-12-19):**
+- [x] Nakatago ang Water Billing hangga't wala pang CAN. Nagkakaroon ng CAN pagkabayad ng Application Fee (1.2). Sa backend din, tinatanggihan ang water bill para sa customer na walang CAN.
 
 ### 2.3 ✅ "Bill to" para lang sa registered customers
 - Sa field na **Bill to**, ang lalabas lang ay ang mga **registered customer**.

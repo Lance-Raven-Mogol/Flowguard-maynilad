@@ -1,7 +1,7 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, at #8.
+Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at #11.
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
@@ -17,17 +17,17 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, at #8.
 | 8 | I-lock ang material request pagkatapos mag-request | ✅ | — |
 | 9 | "Log Leftover" → "Unused" | ✅ | — |
 | 10 | Monthly report (kita, inventory, complaints) | ✅ | — |
-| 11 | Water Billing para sa registered customer | ⬜ | Mabigat |
+| 11 | Water Billing para sa registered customer | ✅ | — |
 
 ## Buod
 
-- **Tapos na:** #1, #2, #4, #5, #6, #7, #8, #9, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Tapos na:** #1, #2, #4, #5, #6, #7, #8, #9, #10, at #11. Gumagana na ang mga ito, kailangan lang i-test sa demo. Sa #11, i-run muna ang `backend/supabase/water-billing-migration.sql`.
 - **Madaling gawin (mabilis matapos):** wala na
 - **Katamtaman:** wala na
-- **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
-- **Kailangan munang desisyunan bago gawin:** #3 (ma-g-generate ba ang CAN o maresolve ba ang complaint kahit partial pa lang ang bayad), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
+- **Mabigat (malaking pagbabago sa database):** #3 (partial payment)
+- **Kailangan munang desisyunan bago gawin:** #3 (ma-g-generate ba ang CAN o maresolve ba ang complaint kahit partial pa lang ang bayad)
 
-**Mungkahing pagkakasunod:** 3 → 11
+**Natitira:** #3 na lang. Gagawin ito nang isang beses para sa service bills at water bills, dahil iisang `payments` table na ang gamit nila.
 
 ---
 
@@ -213,19 +213,32 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, at #8.
 - [ ] Ipakita rin kay Commercial (sa ngayon, kay GM lang)
 - [ ] I-test sa demo: GM → Monthly Report → piliin ang buwan → Print at Export CSV
 
-## 11. ⬜ Water Billing para sa registered customer
+## 11. ✅ Water Billing para sa registered customer
 - Makikita lang ng customer kapag **registered customer** na (may CAN).
 - Gayahin ang style ng **picture na sinend ninyo**.
-- Pareho ito ng **2.1 at 2.2 sa ASAP.md**, na hindi pa rin nagagawa.
+- Pareho ito ng **2.1 at 2.2 sa ASAP.md**.
 
-**Ngayon:**
-- **Walang kahit ano** para sa water billing. Service bills lang (galing sa complaint o JO) ang nasa My Billing.
+**Desisyon (2026-12-19):** si **Commercial Department** ang mag-i-issue ng water bill.
 
-**Kulang:**
-- [ ] Table para sa water bills: billing period, consumption, amount, due date, at status
-- [ ] Sino ang maglalagay ng water bill (si Commercial ba, mano-mano?)
-- [ ] Tab na **Water Billing** sa loob ng My Billing, hiwalay sa service bills
-- [ ] **Total Unpaid**: Previous Unpaid at Latest Unpaid
-- [ ] Payment History para sa water bills
-- [ ] Itago kapag walang CAN
-- [ ] **Kailangan ang picture** para makopya ang layout
+**Picture (2026-12-19):** CAN sa itaas, tapos isang row bawat buwan (Jan hanggang Dec 2026) na may **Billing Period, Consumption, Amount, at Total Unpaid**. Walang meter reading sa picture, kaya **mano-mano** ang paglalagay ni Commercial ng consumption at amount.
+
+**Ginawa:**
+- **Database:** naka-save ang water bill sa `payments` table kasama ng service bills, may `bill_type = 'water'`, `billing_period` (buwan), `consumption` (cu.m.), at `customer_account_number` (CAN). Kaya pareho ang pagbabayad: online na may proof, Walk-in, Record Cash, Verify/Reject, at Transaction History. Migration: `backend/supabase/water-billing-migration.sql` (nasa `schema.sql` na rin).
+- **Commercial / GM → Billing → tab na "Water Bills" → Issue Water Bill:** pipili ng customer (may CAN lang ang lalabas), Billing Period (buwan), Consumption (cu.m.), Amount, Due Date, at Payment Information. Ipinapakita rin ang Previous Unpaid ng customer at ang magiging Total Unpaid.
+- Isang water bill lang bawat customer bawat buwan, at hindi puwede ang buwan na hindi pa dumarating. Pagka-issue, hindi na mababago ang customer at ang buwan. Consumption, amount, due date, at notes lang ang puwedeng i-edit.
+- Sa backend kinukuha ang pangalan, email, at CAN mula sa account ng customer. Tinatanggihan ang customer na walang CAN, at si Commercial at GM lang ang puwedeng mag-issue.
+- **Customer → My Billing:** dalawang tab na, **Service Bills** at **Water Billing**. Hindi pinagsasama.
+- **Water Billing tab (kopya ng picture):** CAN sa itaas, tapos isang row bawat buwan ng napiling taon (Jan hanggang Dec): Billing Period, Consumption, Amount, Total Unpaid, Due Date, Status, at **View / Pay**. "—" ang buwan na wala pang bill. May **Print**.
+- **Total Unpaid** sa itaas = **Previous Unpaid** (mga lumang bill na hindi pa bayad) + **Latest Unpaid** (ang pinakabagong bill). Sa bawat row, ang Total Unpaid ay ang natitirang bayad sa bill na iyon (0 kapag bayad na), gaya ng nasa picture.
+- **Payment History:** petsa ng bayad, buwan, bill ref, halagang binayad, paraan ng bayad, reference/OR, at status.
+- Walang tabs kapag walang CAN ang customer. Service bills lang ang makikita niya.
+- Sa Transaction History, "Water bill · Jan 2026" ang nakalagay sa Service Ref.
+- Tests: `backend/tests/water-billing.test.mjs` (11 tests, pasado).
+
+**Kailangan bago i-demo:**
+- [ ] I-run ang `backend/supabase/water-billing-migration.sql` sa Supabase SQL editor (o i-restart ang backend kung naka-set ang `SUPABASE_ACCESS_TOKEN`). Kapag hindi pa, sasabihin ng Issue Water Bill na kulang ang `bill_type` column.
+- [ ] I-test sa demo: Commercial → Billing → Water Bills → Issue Water Bill → Customer → My Billing → Water Billing → Pay → Commercial → Verify
+
+**Puwedeng idagdag pa (optional):**
+- [ ] Meter reading (previous at current) na ang system ang magko-compute ng consumption, kung hihilingin ng panel
+- [ ] Senior citizen discount sa water bill (sa service bills lang ito ngayon)

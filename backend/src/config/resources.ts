@@ -214,10 +214,16 @@ export const RESOURCES: Record<string, ResourceDef> = {
       'amount_paid', 'payment_date', 'payment_reference', 'payment_proof', 'verification_notes',
       // Line items copied from the incident's charges — the bill's breakdown.
       'charges',
+      // Water bills (bill_type 'water'): the month billed, the cubic meters used
+      // and the customer's CAN. Service bills leave them empty.
+      'bill_type', 'billing_period', 'consumption', 'customer_account_number',
     ],
     required: ['customer_name', 'customer_email', 'amount'],
-    numeric: ['amount', 'amount_paid'],
-    nullable: ['due_date', 'paid_date', 'payment_date'],
+    numeric: ['amount', 'amount_paid', 'consumption'],
+    nullable: ['due_date', 'paid_date', 'payment_date', 'billing_period'],
+    // Only water bills send these: without the migration they must not be
+    // saved as a plain service bill.
+    critical: ['bill_type', 'billing_period', 'consumption', 'customer_account_number'],
     autoKeys: [{ column: 'ref_code', prefix: 'PAY', digits: 5 }],
   },
 

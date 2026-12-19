@@ -65,6 +65,11 @@ const peso = (n: number | null): string =>
   n === null ? '—' : `₱ ${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const num = (v: unknown): number | null => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
 const text = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
+/** A water bill's billing period ('2026-01' or '2026-01-01') as "Jan 2026". */
+const monthText = (v: unknown): string => {
+  const m = text(v).match(/^(\d{4})-(\d{2})/);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '—';
+};
 
 /** Turn one audit-log row into a ledger entry (or null if it isn't a billing event). */
 function toTx(log: EntityRow, bills: Map<string, EntityRow>, incidents: Map<string, EntityRow>): Tx | null {
@@ -96,7 +101,9 @@ function toTx(log: EntityRow, bills: Map<string, EntityRow>, incidents: Map<stri
     ...base,
     billId: bill.id ? String(bill.id) : '',
     ref: text(bill.ref_code ?? details.ref_code) || '—',
-    serviceRef: text(pick('incident_ref') || pick('job_order_ref')) || '—',
+    serviceRef: pick('bill_type') === 'water'
+      ? `Water bill · ${monthText(pick('billing_period'))}`
+      : text(pick('incident_ref') || pick('job_order_ref')) || '—',
     customer: text(pick('customer_name')) || '—',
   };
 

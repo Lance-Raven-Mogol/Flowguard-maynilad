@@ -3759,6 +3759,15 @@ td strong {
 .billing-customer-preview span { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .45px; text-transform: uppercase; }
 .billing-customer-preview strong { color: var(--text); font-size: 15px; }
 .billing-customer-preview small, .form-group > small { color: var(--muted); font-size: 11px; line-height: 1.45; }
+/* Water Billing (#11): Previous Unpaid + this bill = Total Unpaid, and the statement's year picker. */
+.water-unpaid-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: -4px 0 18px; }
+.water-unpaid-split > div { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.water-unpaid-split span { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .45px; text-transform: uppercase; }
+.water-unpaid-split strong { color: var(--text); font-size: 16px; }
+.water-unpaid-split > .is-total { border-color: #bce7e1; background: linear-gradient(135deg, #effcf9, var(--blue-50)); }
+.water-unpaid-split > .is-total strong { color: #07867d; }
+.water-year-select { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; }
+@media (max-width: 640px) { .water-unpaid-split { grid-template-columns: 1fr; } }
 .peso-input { position: relative; }
 .peso-input > span { position: absolute; top: 50%; left: 14px; z-index: 1; color: var(--text); font-weight: 700; transform: translateY(-50%); pointer-events: none; }
 .form-group .peso-input input { padding-left: 34px; }

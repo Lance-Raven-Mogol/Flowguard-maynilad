@@ -524,6 +524,73 @@ const CASH_WALK_IN = 'Cash (Walk-in)';
 /** Set by the customer: they will pay in cash at the office (not yet paid). */
 const WALK_IN = 'Walk-in';
 
+/* ----------------------------------------------------------- Water bills */
+/** payments.bill_type of a monthly water bill (the rest are service bills). */
+const WATER_BILL = 'water';
+/** Columns only a water bill has; a service bill never carries them. */
+const WATER_BILL_FIELDS = ['bill_type', 'billing_period', 'consumption', 'customer_account_number'];
+
+/** The month of a billing period ('2026-01' or any date in it) as 'YYYY-MM-01', or '' if invalid. */
+function billingMonth(value: unknown): string {
+  const match = String(value ?? '').trim().match(/^(\d{4})-(\d{2})(?:-\d{2})?$/);
+  if (!match) return '';
+  const month = Number(match[2]);
+  return month >= 1 && month <= 12 ? `${match[1]}-${match[2]}-01` : '';
+}
+
+/** 'YYYY-MM-01' → 'January 2026'. */
+const monthLabel = (period: string): string =>
+  new Date(`${period}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/**
+ * A water bill (panel feedback #11): issued by the Commercial Department to a
+ * registered customer (one with a CAN) for one month — consumption in cubic
+ * meters and the amount, as on the bill. One bill per customer per month.
+ */
+async function prepareWaterBill(user: PublicUser, values: Row): Promise<void> {
+  if (!['general-manager', 'commercial-department'].includes(user.role)) {
+    throw forbidden('Only the Commercial Department can issue water bills.');
+  }
+  const customerId = String(values.customer_id ?? '').trim();
+  if (!customerId) throw badRequest('Select the customer to bill.');
+  const owner = await repo.getRowById('app_users', customerId);
+  if (!owner || owner.role !== 'customer' || owner.is_archived) throw badRequest('Select an active customer account.');
+  const can = String(owner.account_number ?? '').trim();
+  if (!can) {
+    throw badRequest(`${String(owner.full_name)} has no CAN yet. Water bills are only for registered customers.`);
+  }
+  const period = billingMonth(values.billing_period);
+  if (!period) throw badRequest('Choose the billing period (month and year).');
+  if (period > `${manilaToday().slice(0, 7)}-01`) throw badRequest('The billing period cannot be a future month.');
+  const consumption = Number(values.consumption);
+  if (values.consumption === undefined || values.consumption === null || !Number.isFinite(consumption) || consumption < 0) {
+    throw badRequest('Enter the consumption in cubic meters (0 or more).');
+  }
+  const amount = round2(Number(values.amount));
+  if (!(amount > 0)) throw badRequest('The water bill amount must be greater than zero.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(values.due_date ?? ''))) throw badRequest('Set a due date.');
+  const sameMonth = (await repo.findRowsBy('payments', 'customer_id', owner.id))
+    .some((bill) => !bill.archived && bill.bill_type === WATER_BILL && billingMonth(bill.billing_period) === period);
+  if (sameMonth) throw conflict(`${String(owner.full_name)} already has a water bill for ${monthLabel(period)}.`);
+
+  Object.assign(values, {
+    bill_type: WATER_BILL,
+    billing_period: period,
+    consumption: round2(consumption),
+    amount,
+    customer_id: owner.id,
+    customer_name: owner.full_name,
+    customer_email: owner.email,
+    customer_serial_number: owner.serial_number ?? '',
+    customer_account_number: can,
+    incident_ref: '',
+    job_order_ref: '',
+    charges: [],
+    service_description: `Water bill for ${monthLabel(period)}`,
+    status: 'unpaid',
+  });
+}
+
 const hasImages = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
 
 const randDigits = (n: number): string =>
@@ -1358,6 +1425,9 @@ export const resourceService = {
     // Mat Code (#4.3): a new item is coded from the Maynilad Stock Material Catalogue.
     if (entity === 'materials') values.sku = await checkMatCode(values.sku);
 
+    const isWaterBill = entity === 'payments' && values.bill_type === WATER_BILL;
+    if (isWaterBill) await prepareWaterBill(user, values);
+
     for (const field of def.required) {
       if (values[field] === undefined || values[field] === '' || values[field] === null) {
         throw badRequest(`"${field}" is required.`);
@@ -1442,7 +1512,8 @@ export const resourceService = {
       }
     }
 
-    if (entity === 'payments') {
+    if (entity === 'payments' && !isWaterBill) {
+      for (const key of WATER_BILL_FIELDS) delete values[key];
       let incidentRef = String(values.incident_ref ?? '').trim();
       const jobOrderRef = String(values.job_order_ref ?? '').trim();
       let completedJob: Row | undefined;
@@ -1635,6 +1706,25 @@ export const resourceService = {
     }
 
     const values = sanitize(def, body);
+    // What a bill is for never changes once issued: a water bill stays for its
+    // customer and month, and a service bill never becomes a water bill.
+    if (entity === 'payments' && !isCustomerPayment) {
+      for (const key of ['bill_type', 'billing_period', 'customer_account_number']) delete values[key];
+      const bill = await repo.getRowById(def.table, id);
+      if (bill?.bill_type === WATER_BILL) {
+        for (const key of ['customer_id', 'customer_name', 'customer_email', 'customer_serial_number', 'incident_ref', 'job_order_ref', 'charges']) {
+          delete values[key];
+        }
+        if ('consumption' in values && !(Number(values.consumption) >= 0)) {
+          throw badRequest('Enter the consumption in cubic meters (0 or more).');
+        }
+        if ('amount' in values && !(Number(values.amount) > 0)) {
+          throw badRequest('The water bill amount must be greater than zero.');
+        }
+      } else {
+        delete values.consumption;
+      }
+    }
     if (entity === 'incidents' && user.role === 'customer') {
       const incident = await repo.getRowById(def.table, id);
       const isReporter = incident && (

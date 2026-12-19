@@ -17,9 +17,10 @@ import { startVisiblePolling } from '../services/polling';
 import { resourceService, type EntityRow } from '../services/resourceService';
 import { ImageUpload, LiveModule, StatusSelect, type ModuleColumn, type ModuleField, type RowActionCtx, AutocompleteInput } from '../views/components/LiveModule';
 import { DataTable } from '../views/components/DataTable';
+import { MetricsGrid } from '../views/components/MetricsGrid';
 import { Modal } from '../views/components/Modal';
 import { ActionButton, PanelHead, QRLabelModal } from '../views/components/panels';
-import { printCostEstimate, printInvestigationForm, type EstimateLine } from '../views/components/print';
+import { printCostEstimate, printInvestigationForm, printTable, type EstimateLine } from '../views/components/print';
 import { StockCountPanel } from '../views/inventory/StockCountPanel';
 import { batchesOf, fifoPlan, nextBatchNo, openBatches, planTotal, stockValue, type BatchSlice, type StockBatch } from '../models/stockBatches';
 import { SENIOR_DISCOUNT_PERCENT, SENIOR_DISCOUNT_RATE } from '../views/components/TermsAndConditions';
@@ -7425,6 +7426,33 @@ const isCashPayment = (row: EntityRow) => String(row.payment_method ?? '') === C
 const isWalkInPending = (row: EntityRow) =>
   String(row.payment_method ?? '') === WALK_IN && !['paid', 'for_verification'].includes(String(row.status));
 
+/* ------------------------------------------------------ Water Billing (#11) */
+/** A monthly water bill the Commercial Department issues to a customer with a CAN. */
+const isWaterBill = (row: EntityRow) => String(row.bill_type ?? '') === 'water';
+/** A billing period ('2026-01-01') as "Jan 2026", or "January 2026" with month 'long'. */
+const periodLabel = (v: unknown, month: 'short' | 'long' = 'short'): string => {
+  const m = String(v ?? '').match(/^(\d{4})-(\d{2})/);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString('en-US', { month, year: 'numeric' }) : '—';
+};
+const cubicMeters = (v: unknown): string => `${Number(v ?? 0).toLocaleString('en-PH', { maximumFractionDigits: 2 })} cu.m.`;
+/** What is still owed on a bill: all of it until the payment is verified or recorded. */
+const unpaidOf = (bill: EntityRow): number => (String(bill.status) === 'paid' ? 0 : Number(bill.amount ?? 0));
+/** The current month as YYYY-MM: the default billing period, and the latest allowed. */
+const thisMonth = (): string => localTodayISO().slice(0, 7);
+const byPeriodDesc = (a: EntityRow, b: EntityRow) => String(b.billing_period ?? '').localeCompare(String(a.billing_period ?? ''));
+
+/**
+ * Total Unpaid of a customer's water bills, split as on the bill: the Latest
+ * Unpaid is what is left on the newest bill, the Previous Unpaid what is left
+ * on all the older ones.
+ */
+function waterUnpaid(bills: EntityRow[]): { previous: number; latest: number; total: number; latestBill?: EntityRow } {
+  const [latestBill, ...older] = [...bills].sort(byPeriodDesc);
+  const latest = latestBill ? unpaidOf(latestBill) : 0;
+  const previous = round2(older.reduce((sum, bill) => sum + unpaidOf(bill), 0));
+  return { previous, latest, total: round2(previous + latest), latestBill };
+}
+
 /** What the customer does for a walk-in payment. */
 function WalkInInstructions({ row }: { row: EntityRow }) {
   return (
@@ -7455,9 +7483,15 @@ export function BillingDetails({ row, customer = false }: { row: EntityRow; cust
       )}
       <dl className="detail-list">
         <DetailRow label="Bill Reference">{String(row.ref_code ?? '')}</DetailRow>
-        <DetailRow label="Incident">{String(row.incident_ref ?? '—')}</DetailRow>
-        <DetailRow label="Job Order">{String(row.job_order_ref ?? '—')}</DetailRow>
-        <DetailRow label="Service">{String(row.service_description ?? row.notes ?? '—')}</DetailRow>
+        {isWaterBill(row) ? <>
+          <DetailRow label="CAN">{String(row.customer_account_number || '—')}</DetailRow>
+          <DetailRow label="Billing Period">{periodLabel(row.billing_period, 'long')}</DetailRow>
+          <DetailRow label="Consumption">{cubicMeters(row.consumption)}</DetailRow>
+        </> : <>
+          <DetailRow label="Incident">{String(row.incident_ref || '—')}</DetailRow>
+          <DetailRow label="Job Order">{String(row.job_order_ref || '—')}</DetailRow>
+          <DetailRow label="Service">{String(row.service_description ?? row.notes ?? '—')}</DetailRow>
+        </>}
         {!customer && <DetailRow label="Customer">{String(row.customer_name ?? '')}</DetailRow>}
         {!customer && <DetailRow label="Email">{String(row.customer_email ?? '')}</DetailRow>}
         <DetailRow label="Status">{billingStatusLabel(row.status)}</DetailRow>
@@ -7705,7 +7739,7 @@ function RecordCashPaymentAction({ c }: { c: RowActionCtx }) {
           <label>Official Receipt (OR) Number</label>
           <input value={orNumber} onChange={(e) => setOrNumber(e.target.value)} placeholder="e.g. 0012345" />
         </div>
-        <small style={{ color: 'var(--muted)' }}>No proof upload needed — the bill is marked Paid right away and its complaint is resolved.</small>
+        <small style={{ color: 'var(--muted)' }}>No proof upload needed — the bill is marked Paid right away{c.row.incident_ref ? ' and its complaint is resolved' : ''}.</small>
       </Modal>
     </>
   );
@@ -7745,7 +7779,9 @@ function BillingReviewAction({ c }: { c: RowActionCtx }) {
       }
 
       await c.reload();
-      notify(status === 'paid' ? `Payment verified as Paid. Incident marked as Resolved.${canGeneratedNote(decided)}` : 'Payment rejected; customer may resubmit. Incident marked as Declined.');
+      notify(status === 'paid'
+        ? `Payment verified as Paid.${incidentRef ? ' Incident marked as Resolved.' : ''}${canGeneratedNote(decided)}`
+        : `Payment rejected; customer may resubmit.${incidentRef ? ' Incident marked as Declined.' : ''}`);
       setOpen(false);
     } catch (cause) {
       notify(cause instanceof ApiError ? cause.message : 'Could not review payment.', 'error');
@@ -7851,6 +7887,59 @@ function PaymentProfileCard({ profile, onDeleted }: { profile: EntityRow; onDele
     </div>
   );
 }
+
+/** Where the customer can pay: Commercial picks one or more saved payment profiles for the bill. */
+function PaymentProfilePicker({ profiles, selected, onToggle }: { profiles: EntityRow[]; selected: string[]; onToggle: (id: string) => void }) {
+  return (
+    <div className="form-group">
+      <label>Payment Information {selected.length > 0 && <span className="profile-count-badge">{selected.length} selected</span>}</label>
+      {profiles.length === 0 ? (
+        <small style={{ color: '#e25577' }}>No payment profiles saved. Add one via Payment Information first.</small>
+      ) : (
+        <div className="profile-card-list">
+          {profiles.map((p) => {
+            const isSelected = selected.includes(String(p.id));
+            return (
+              <div
+                key={String(p.id)}
+                className={`selected-payment-profile profile-card-selectable${isSelected ? ' profile-card-active' : ''}`}
+                onClick={() => onToggle(String(p.id))}
+                role="checkbox"
+                aria-checked={isSelected}
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onToggle(String(p.id)); } }}
+              >
+                {isSelected && <span className="profile-card-check" aria-hidden="true">✓</span>}
+                <div className="selected-payment-icon">
+                  {Array.isArray(p.payment_qr) && p.payment_qr[0]
+                    ? <img src={String(p.payment_qr[0])} alt={` QR`} />
+                    : <span>₱</span>}
+                </div>
+                <div className="selected-payment-copy">
+                  <small>{isSelected ? 'Selected — click to remove' : 'Click to select'}</small>
+                  <strong>{String(p.name)}</strong>
+                  <span>{String(p.payment_method)}</span>
+                </div>
+                <dl>
+                  <div><dt>Account name</dt><dd>{String(p.account_name)}</dd></div>
+                  <div><dt>Account number</dt><dd>{String(p.account_number || 'Not provided')}</dd></div>
+                </dl>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The bill's payment details, copied from the chosen payment profiles. */
+const paymentFieldsOf = (selectedProfiles: EntityRow[]) => ({
+  payment_method: selectedProfiles.map((p) => String(p.payment_method)).join(' / '),
+  account_name: selectedProfiles.map((p) => String(p.account_name)).join(' / '),
+  account_number: selectedProfiles.map((p) => String(p.account_number || '')).filter(Boolean).join(' / '),
+  payment_qr: selectedProfiles.flatMap((p) => Array.isArray(p.payment_qr) ? p.payment_qr as string[] : []),
+});
 
 interface BillingUser extends BillableUser {
   role: string;
@@ -7976,12 +8065,7 @@ function BillingControls({
 
     setSaving(true);
     try {
-      const paymentFields = {
-        payment_method: selectedProfiles.map((p) => String(p.payment_method)).join(' / '),
-        account_name: selectedProfiles.map((p) => String(p.account_name)).join(' / '),
-        account_number: selectedProfiles.map((p) => String(p.account_number || '')).filter(Boolean).join(' / '),
-        payment_qr: selectedProfiles.flatMap((p) => Array.isArray(p.payment_qr) ? p.payment_qr as string[] : []),
-      };
+      const paymentFields = paymentFieldsOf(selectedProfiles);
 
       await resourceService.create('payments', {
         customer_id: customer.id,
@@ -8085,46 +8169,7 @@ function BillingControls({
 
         <SeniorDiscountField customer={customer} baseAmount={baseAmount} apply={applySenior} onApply={setSeniorChoice} />
 
-        {/* Payment profile multi-select — card-click style */}
-        <div className="form-group">
-          <label>Payment Information {profileIds.length > 0 && <span className="profile-count-badge">{profileIds.length} selected</span>}</label>
-          {profiles.length === 0 ? (
-            <small style={{ color: '#e25577' }}>No payment profiles saved. Add one via Payment Information first.</small>
-          ) : (
-            <div className="profile-card-list">
-              {profiles.map((p) => {
-                const selected = profileIds.includes(String(p.id));
-                return (
-                  <div
-                    key={String(p.id)}
-                    className={`selected-payment-profile profile-card-selectable${selected ? ' profile-card-active' : ''}`}
-                    onClick={() => toggleProfile(String(p.id))}
-                    role="checkbox"
-                    aria-checked={selected}
-                    tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleProfile(String(p.id)); } }}
-                  >
-                    {selected && <span className="profile-card-check" aria-hidden="true">✓</span>}
-                    <div className="selected-payment-icon">
-                      {Array.isArray(p.payment_qr) && p.payment_qr[0]
-                        ? <img src={String(p.payment_qr[0])} alt={` QR`} />
-                        : <span>₱</span>}
-                    </div>
-                    <div className="selected-payment-copy">
-                      <small>{selected ? 'Selected — click to remove' : 'Click to select'}</small>
-                      <strong>{String(p.name)}</strong>
-                      <span>{String(p.payment_method)}</span>
-                    </div>
-                    <dl>
-                      <div><dt>Account name</dt><dd>{String(p.account_name)}</dd></div>
-                      <div><dt>Account number</dt><dd>{String(p.account_number || 'Not provided')}</dd></div>
-                    </dl>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <PaymentProfilePicker profiles={profiles} selected={profileIds} onToggle={toggleProfile} />
 
         <div className="form-group"><label>Service Description</label><textarea value={description} onChange={(e) => setDescription(e.target.value)} /></div>
       </>}
@@ -8142,9 +8187,21 @@ const movedToHistory = (bill: EntityRow): boolean => {
   return !Number.isNaN(done.getTime()) && Date.now() - done.getTime() > BILL_HISTORY_AFTER_DAYS * 86_400_000;
 };
 
+/** How a bill was actually paid; before payment its method is only the offered destination. */
+const paidVia = (r: EntityRow): string => (isWalkInPending(r)
+  ? 'Walk-in (to pay at office)'
+  : ['paid', 'for_verification'].includes(String(r.status)) ? String(r.payment_method || '—') : '—');
+
+/**
+ * Billing has two parts that are never mixed (#11): Service Bills (final bills
+ * from a complaint or job order) and Water Billing (the monthly water bill).
+ * A customer without a CAN only has service bills, so sees no tabs.
+ */
 export function BillingModule({ filter, navigate }: ModuleProps) {
   const { user } = useAuth();
   const customer = user!.role === 'customer';
+  const hasWaterBilling = !isApplicantCustomer(user);
+  const [tab, setTab] = useState<'service' | 'water'>('service');
 
   // ── Payment profiles (needed in the Issue Final Bill modal) ──
   const [profiles, setProfiles] = useState<EntityRow[]>([]);
@@ -8168,10 +8225,7 @@ export function BillingModule({ filter, navigate }: ModuleProps) {
     { header: 'Service Ref', cell: (r) => String(r.job_order_ref || r.incident_ref || '—') },
     { header: 'Amount', cell: (r) => money(r.amount) },
     { header: 'Due Date', cell: (r) => dateShort(r.due_date) },
-    // How it was actually paid — the bill's method before payment is just the offered destination.
-    { header: 'Paid Via', cell: (r) => (isWalkInPending(r)
-      ? 'Walk-in (to pay at office)'
-      : ['paid', 'for_verification'].includes(String(r.status)) ? String(r.payment_method || '—') : '—') },
+    { header: 'Paid Via', cell: paidVia },
     { header: 'Status', cell: (r) => ({ ...statusCell(r.status), text: billingStatusLabel(r.status) }) },
   ];
   const fields: ModuleField[] = [
@@ -8189,23 +8243,328 @@ export function BillingModule({ filter, navigate }: ModuleProps) {
     { name: 'notes', label: 'Billing Notes', kind: 'textarea' },
   ];
 
+  const water = hasWaterBilling && tab === 'water';
+  return (
+    <>
+      {hasWaterBilling && (
+        <div className="inventory-tabs" role="tablist" aria-label="Bill type">
+          <button type="button" role="tab" aria-selected={tab === 'service'} className={tab === 'service' ? 'active' : ''} onClick={() => setTab('service')}>Service Bills</button>
+          <button type="button" role="tab" aria-selected={tab === 'water'} className={tab === 'water' ? 'active' : ''} onClick={() => setTab('water')}>{customer ? 'Water Billing' : 'Water Bills'}</button>
+        </div>
+      )}
+      {water && customer && <WaterBillingPanel filter={filter ?? ''} />}
+      {water && !customer && <WaterBillsModule filter={filter ?? ''} navigate={navigate} profiles={profiles} />}
+      {!water && (
+        <LiveModule
+          entity="payments" title={customer ? 'My Billing' : 'Billing'} createLabel="Issue Final Bill"
+          columns={columns} fields={customer ? [] : fields} canWrite={!customer} filter={filter} archivable={!customer}
+          tableClassName="billing-table"
+          rowFilter={customer ? (r) => !isWaterBill(r) : (r) => !isWaterBill(r) && !movedToHistory(r)}
+          renderCreate={!customer ? ({ reload }) => <BillingControls onCreated={reload} profiles={profiles} onPaymentOptions={navigate ? () => navigate('payment-options') : undefined} onTransactions={navigate ? () => navigate('transactions') : undefined} /> : undefined}
+          metrics={(rows) => [
+            metric('bill1', customer ? 'My Bills' : 'Total Bills', String(rows.length), 'credit-card', 'customers'),
+            metric('bill2', 'Unpaid', count(rows, (r) => ['pending', 'unpaid'].includes(String(r.status))), 'clock', 'revenue'),
+            metric('bill3', 'For Verification', count(rows, (r) => r.status === 'for_verification'), 'shield', 'profit'),
+            metric('bill4', 'Paid', count(rows, (r) => r.status === 'paid'), 'check-circle', 'invoices'),
+          ]}
+          actions={(c) => customer
+            ? <CustomerBillingAction c={c} />
+            : <><BillingReviewAction c={c} />{['general-manager', 'commercial-department'].includes(user!.role) && <RecordCashPaymentAction c={c} />}<EditBtn c={c} /><ArchiveBtn c={c} /></>}
+        />
+      )}
+    </>
+  );
+}
+
+/** Commercial issues one month's water bill to a registered customer (one with a CAN). */
+function IssueWaterBillButton({ profiles, onCreated }: { profiles: EntityRow[]; onCreated: () => Promise<void> }) {
+  const { notify } = useToast();
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [customers, setCustomers] = useState<BillingCustomerOption[]>([]);
+  const [bills, setBills] = useState<EntityRow[]>([]);
+  const [customerId, setCustomerId] = useState('');
+  const [period, setPeriod] = useState(thisMonth);
+  const [consumption, setConsumption] = useState('');
+  const [amount, setAmount] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [profileIds, setProfileIds] = useState<string[]>([]);
+
+  const start = () => {
+    setCustomerId(''); setPeriod(thisMonth()); setConsumption(''); setAmount(''); setDueDate(''); setProfileIds([]);
+    setOpen(true);
+    setLoading(true);
+    Promise.all([api.get<{ data: BillingCustomerOption[] }>('/users/customers'), resourceService.list('payments')])
+      .then(([response, rows]) => {
+        setCustomers(registeredCustomers(response.data));
+        setBills(rows.filter((row) => isWaterBill(row) && !row.archived));
+      })
+      .catch((cause) => notify(cause instanceof ApiError ? cause.message : 'Could not load the registered customers.', 'error'))
+      .finally(() => setLoading(false));
+  };
+
+  const customer = customers.find((c) => c.id === customerId);
+  const customerBills = bills.filter((bill) => String(bill.customer_id ?? '') === customerId);
+  const sameMonth = customerBills.find((bill) => String(bill.billing_period ?? '').slice(0, 7) === period);
+  const lastBill = [...customerBills].sort(byPeriodDesc)[0];
+  const previousUnpaid = round2(customerBills.reduce((sum, bill) => sum + unpaidOf(bill), 0));
+  const selectedProfiles = profiles.filter((p) => profileIds.includes(String(p.id)));
+  const toggleProfile = (id: string) =>
+    setProfileIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+
+  const submit = async () => {
+    if (!customer) return notify('Select the registered customer to bill.', 'error');
+    if (!period) return notify('Choose the billing period.', 'error');
+    if (sameMonth) return notify(`${customer.fullName} already has a water bill for ${periodLabel(period, 'long')}.`, 'error');
+    if (consumption.trim() === '' || !(Number(consumption) >= 0)) return notify('Enter the consumption in cubic meters.', 'error');
+    if (!(Number(amount) > 0)) return notify('Enter the amount of the water bill.', 'error');
+    if (!dueDate) return notify('Set a due date.', 'error');
+    if (selectedProfiles.length === 0) return notify('Select at least one payment profile, or add one via Payment Options.', 'error');
+    setSaving(true);
+    try {
+      const bill = await resourceService.create('payments', {
+        bill_type: 'water',
+        customer_id: customer.id,
+        customer_name: customer.fullName,
+        customer_email: customer.email,
+        billing_period: period,
+        consumption: Number(consumption),
+        amount: Number(amount),
+        due_date: dueDate,
+        notes: '',
+        ...paymentFieldsOf(selectedProfiles),
+      });
+      await onCreated();
+      notify(`Water bill ${String(bill.ref_code ?? '')} for ${periodLabel(bill.billing_period, 'long')} issued to ${customer.fullName}.`);
+      setOpen(false);
+    } catch (cause) {
+      notify(cause instanceof ApiError ? cause.message : 'Could not issue the water bill.', 'error');
+    } finally { setSaving(false); }
+  };
+
+  const blockSigns = (e: React.KeyboardEvent<HTMLInputElement>) => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault(); };
+  return <>
+    <ActionButton label="Issue Water Bill" icon="droplet" onClick={start} />
+    <Modal title="Issue Water Bill" open={open} wide onClose={() => setOpen(false)} onSubmit={submit} submitText="Issue Water Bill" submitting={saving}>
+      {loading ? <p className="billing-helper">Loading registered customers…</p> : <>
+        <div className="form-group">
+          <label>Customer</label>
+          <BillToCustomerSelect customers={customers} value={customerId} loading={loading} onChange={setCustomerId} />
+          <small style={{ display: 'block', marginTop: 4, color: 'var(--muted)' }}>Only registered customers (with a CAN) get a water bill.</small>
+        </div>
+        {customer && (
+          <div className="billing-customer-preview">
+            <span>CAN {String(customer.accountNumber ?? '')}</span>
+            <strong>{customer.fullName}</strong>
+            <small>
+              {customer.email}
+              {lastBill ? ` · Last bill: ${periodLabel(lastBill.billing_period)}, ${cubicMeters(lastBill.consumption)}` : ' · First water bill'}
+            </small>
+          </div>
+        )}
+        <div className="form-grid">
+          <div className="form-group">
+            <label>Billing Period</label>
+            <input type="month" max={thisMonth()} value={period} onChange={(e) => setPeriod(e.target.value)} />
+            {sameMonth && <small style={{ display: 'block', marginTop: 4, color: '#e25577' }}>Already billed for this month ({String(sameMonth.ref_code ?? '')}).</small>}
+          </div>
+          <div className="form-group">
+            <label>Consumption (cu.m.)</label>
+            <input type="number" min="0" step="0.01" inputMode="decimal" value={consumption} onChange={(e) => setConsumption(e.target.value)} onKeyDown={blockSigns} placeholder="0" />
+          </div>
+          <div className="form-group">
+            <label>Amount</label>
+            <div className="peso-input"><span>₱</span><input type="text" inputMode="decimal" value={amount} onChange={(e) => { const next = e.target.value; if (/^\d*(\.\d{0,2})?$/.test(next)) setAmount(next); }} onKeyDown={blockSigns} placeholder="0.00" /></div>
+          </div>
+          <div className="form-group">
+            <label>Due Date</label>
+            <input type="date" min={todayISO()} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          </div>
+        </div>
+        {customer && (
+          <div className="water-unpaid-split">
+            <div><span>Previous Unpaid</span><strong>{money(previousUnpaid)}</strong></div>
+            <div><span>This Bill</span><strong>{money(Number(amount) || 0)}</strong></div>
+            <div className="is-total"><span>Total Unpaid</span><strong>{money(previousUnpaid + (Number(amount) || 0))}</strong></div>
+          </div>
+        )}
+        <PaymentProfilePicker profiles={profiles} selected={profileIds} onToggle={toggleProfile} />
+      </>}
+    </Modal>
+  </>;
+}
+
+/** Staff list of every water bill: issue, verify, record cash, correct and archive. */
+function WaterBillsModule({ filter, navigate, profiles }: { filter: string; navigate?: (viewId: string) => void; profiles: EntityRow[] }) {
+  const { user } = useAuth();
+  const columns: ModuleColumn[] = [
+    { header: 'Ref', cell: (r) => ({ text: String(r.ref_code), strong: true }) },
+    { header: 'Customer', cell: (r) => String(r.customer_name ?? '') },
+    { header: 'CAN', cell: (r) => String(r.customer_account_number || '—') },
+    { header: 'Billing Period', cell: (r) => periodLabel(r.billing_period) },
+    { header: 'Consumption', cell: (r) => cubicMeters(r.consumption) },
+    { header: 'Amount', cell: (r) => money(r.amount) },
+    { header: 'Due Date', cell: (r) => dateShort(r.due_date) },
+    { header: 'Paid Via', cell: paidVia },
+    { header: 'Status', cell: (r) => ({ ...statusCell(r.status), text: billingStatusLabel(r.status) }) },
+  ];
+  // Corrections only: the customer and the month a bill is for never change.
+  const fields: ModuleField[] = [
+    { name: 'consumption', label: 'Consumption (cu.m.)', kind: 'number' },
+    { name: 'amount', label: 'Amount (PHP)', kind: 'number' },
+    { name: 'due_date', label: 'Due Date', kind: 'date' },
+    { name: 'notes', label: 'Billing Notes', kind: 'textarea' },
+  ];
   return (
     <LiveModule
-      entity="payments" title={customer ? 'My Billing' : 'Billing'} createLabel="Issue Final Bill"
-      columns={columns} fields={customer ? [] : fields} canWrite={!customer} filter={filter} archivable={!customer}
+      entity="payments" title="Water Bills" createLabel="Issue Water Bill"
+      columns={columns} fields={fields} canWrite filter={filter} archivable
       tableClassName="billing-table"
-      rowFilter={customer ? undefined : (r) => !movedToHistory(r)}
-      renderCreate={!customer ? ({ reload }) => <BillingControls onCreated={reload} profiles={profiles} onPaymentOptions={navigate ? () => navigate('payment-options') : undefined} onTransactions={navigate ? () => navigate('transactions') : undefined} /> : undefined}
+      rowFilter={(r) => isWaterBill(r) && !movedToHistory(r)}
+      renderCreate={({ reload }) => (
+        <div className="panel-head-actions">
+          {navigate && <ActionButton label="Transaction History" icon="history" variant="secondary" onClick={() => navigate('transactions')} />}
+          {navigate && <ActionButton label="Payment Options" icon="wallet" variant="secondary" onClick={() => navigate('payment-options')} />}
+          <IssueWaterBillButton profiles={profiles} onCreated={reload} />
+        </div>
+      )}
       metrics={(rows) => [
-        metric('bill1', customer ? 'My Bills' : 'Total Bills', String(rows.length), 'credit-card', 'customers'),
-        metric('bill2', 'Unpaid', count(rows, (r) => ['pending', 'unpaid'].includes(String(r.status))), 'clock', 'revenue'),
-        metric('bill3', 'For Verification', count(rows, (r) => r.status === 'for_verification'), 'shield', 'profit'),
-        metric('bill4', 'Paid', count(rows, (r) => r.status === 'paid'), 'check-circle', 'invoices'),
+        metric('wb1', 'Water Bills', String(rows.length), 'droplet', 'customers'),
+        metric('wb2', 'Total Unpaid', money(rows.reduce((sum, r) => sum + unpaidOf(r), 0)), 'clock', 'revenue'),
+        metric('wb3', 'For Verification', count(rows, (r) => r.status === 'for_verification'), 'shield', 'profit'),
+        metric('wb4', 'Paid', count(rows, (r) => r.status === 'paid'), 'check-circle', 'invoices'),
       ]}
-      actions={(c) => customer
-        ? <CustomerBillingAction c={c} />
-        : <><BillingReviewAction c={c} />{['general-manager', 'commercial-department'].includes(user!.role) && <RecordCashPaymentAction c={c} />}<EditBtn c={c} /><ArchiveBtn c={c} /></>}
+      actions={(c) => <><BillingReviewAction c={c} />{['general-manager', 'commercial-department'].includes(user!.role) && <RecordCashPaymentAction c={c} />}<EditBtn c={c} /><ArchiveBtn c={c} /></>}
     />
+  );
+}
+
+/**
+ * The customer's Water Billing (#11), laid out like the paper bill: the CAN on
+ * top, one line per month of the year (Billing Period, Consumption, Amount,
+ * Total Unpaid), the Total Unpaid split into Previous and Latest Unpaid, and
+ * the payment history.
+ */
+function WaterBillingPanel({ filter }: { filter: string }) {
+  const { user } = useAuth();
+  const [bills, setBills] = useState<EntityRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [year, setYear] = useState(() => thisMonth().slice(0, 4));
+
+  const load = async () => {
+    try {
+      const rows = await resourceService.list('payments');
+      setBills(rows.filter((row) => isWaterBill(row) && !row.archived));
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not load your water bills.');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    void load();
+    return startVisiblePolling(load, undefined, { refreshOnVisible: true });
+  }, []);
+
+  const can = String(user?.accountNumber ?? '');
+  const unpaid = waterUnpaid(bills);
+  const billOf = new Map(bills.map((bill) => [String(bill.billing_period ?? '').slice(0, 7), bill]));
+  const years = Array.from(new Set([thisMonth().slice(0, 4), ...[...billOf.keys()].map((month) => month.slice(0, 4))]))
+    .filter(Boolean).sort().reverse();
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const none: TableCell = { text: '—' };
+
+  const statement: ResourceTable = {
+    id: 'water-billing',
+    columns: ['Billing Period', 'Consumption', 'Amount', 'Total Unpaid', 'Due Date', 'Status'],
+    rows: months.map((month) => {
+      const bill = billOf.get(month);
+      const period: TableCell = { text: periodLabel(month), strong: true, sub: bill ? String(bill.ref_code ?? '') : undefined };
+      if (!bill) return { id: month, cells: [period, none, none, none, none, none] };
+      return {
+        id: month,
+        cells: [
+          period,
+          { text: cubicMeters(bill.consumption) },
+          { text: money(bill.amount) },
+          { text: money(unpaidOf(bill)) },
+          { text: dateShort(bill.due_date) },
+          { ...statusCell(bill.status), text: billingStatusLabel(bill.status) },
+        ],
+      };
+    }),
+  };
+
+  const payments = bills
+    .filter((bill) => ['paid', 'for_verification', 'rejected'].includes(String(bill.status)) && (bill.payment_date || bill.paid_date))
+    .sort((a, b) => String(b.payment_date || b.paid_date).localeCompare(String(a.payment_date || a.paid_date)));
+  const history: ResourceTable = {
+    id: 'water-payment-history',
+    columns: ['Payment Date', 'Billing Period', 'Bill Ref', 'Amount Paid', 'Paid Via', 'Reference / OR', 'Status'],
+    rows: payments.map((bill) => ({
+      id: String(bill.id),
+      cells: [
+        { text: dateShort(bill.payment_date || bill.paid_date) },
+        { text: periodLabel(bill.billing_period) },
+        { text: String(bill.ref_code ?? ''), strong: true },
+        { text: money(bill.amount_paid ?? bill.amount) },
+        { text: String(bill.payment_method || '—') },
+        { text: String(bill.payment_reference || '—') },
+        { ...statusCell(bill.status), text: billingStatusLabel(bill.status) },
+      ],
+    })),
+  };
+
+  // The bill's View / Pay button, outside a LiveModule table.
+  const actionsOf = (bill: EntityRow): RowActionCtx => ({
+    row: bill, busy: false, archived: false, reload: load,
+    update: async () => undefined, remove: () => undefined, archive: () => undefined, restore: () => undefined, edit: () => undefined,
+  });
+  const latestPeriod = unpaid.latestBill ? periodLabel(unpaid.latestBill.billing_period) : '';
+
+  return (
+    <>
+      <MetricsGrid metrics={[
+        { ...metric('wbc1', 'Total Unpaid', money(unpaid.total), 'wallet', 'revenue'), hint: 'Previous Unpaid + Latest Unpaid' },
+        { ...metric('wbc2', 'Previous Unpaid', money(unpaid.previous), 'history', 'invoices'), hint: 'Older bills not yet paid' },
+        { ...metric('wbc3', 'Latest Unpaid', money(unpaid.latest), 'droplet', 'customers'), hint: latestPeriod ? `${latestPeriod} bill` : 'No bill yet' },
+        { ...metric('wbc4', 'CAN', can || '—', 'id-card', 'profit'), hint: 'Customer Account Number' },
+      ]} />
+      <PanelHead
+        title={`Water Billing${can ? ` · CAN ${can}` : ''}`}
+        action={
+          <div className="panel-head-actions">
+            <select className="water-year-select" aria-label="Year" value={year} onChange={(e) => setYear(e.target.value)}>
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <ActionButton
+              label="Print"
+              icon="printer"
+              variant="secondary"
+              onClick={() => printTable(`Water Billing ${year} · CAN ${can}`, statement, user?.fullName)}
+            />
+          </div>
+        }
+      />
+      {loading ? (
+        <p className="billing-helper">Loading your water bills…</p>
+      ) : error ? (
+        <p style={{ color: '#e25577', padding: '8px 2px' }}>{error}</p>
+      ) : (
+        <DataTable
+          table={statement}
+          filter={filter}
+          className="billing-table"
+          actionLabel="Bill"
+          renderActions={(month) => { const bill = billOf.get(month); return bill ? <CustomerBillingAction c={actionsOf(bill)} /> : null; }}
+        />
+      )}
+      <PanelHead title="Payment History" />
+      <DataTable table={history} filter={filter} className="billing-table" />
+    </>
   );
 }
 
