@@ -404,8 +404,9 @@ alter table public.payments add column if not exists payment_reference text;
 alter table public.payments add column if not exists payment_proof jsonb not null default '[]'::jsonb;
 alter table public.payments add column if not exists verification_notes text;
 alter table public.payments drop constraint if exists payments_status_check;
+-- partially_paid: part of the bill paid, the rest still owed (panel feedback #3).
 alter table public.payments add constraint payments_status_check
-  check (status in ('pending','unpaid','for_verification','paid','rejected','late','overdue'));
+  check (status in ('pending','unpaid','for_verification','partially_paid','paid','rejected','late','overdue'));
 
 -- Reusable payment destinations configured by the General Manager.
 create table if not exists public.payment_methods (
@@ -672,3 +673,11 @@ alter table public.payments drop constraint if exists payments_bill_type_check;
 alter table public.payments add constraint payments_bill_type_check check (bill_type in ('service','water'));
 create unique index if not exists payments_water_period_idx
   on public.payments (customer_id, billing_period) where bill_type = 'water' and not archived;
+
+-- --------------------- Partial payment (2026-12-19, panel feedback #3) ----
+-- A bill can be paid in parts. Each confirmed payment (an online payment
+-- staff verified, or cash recorded at the office) is kept in installments:
+-- amount, method, reference / OR, date, who confirmed it, and the proof. The
+-- bill is Partially Paid until the payments reach its amount, then Paid. The
+-- status check above allows partially_paid.
+alter table public.payments add column if not exists installments jsonb not null default '[]'::jsonb;

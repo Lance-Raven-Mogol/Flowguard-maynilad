@@ -59,6 +59,8 @@ interface Tx {
   method: string;
   reference: string;
   by: string;
+  /** A partial payment: part of the bill, the rest still owed (#3). */
+  partial?: boolean;
 }
 
 const peso = (n: number | null): string =>
@@ -115,14 +117,17 @@ function toTx(log: EntityRow, bills: Map<string, EntityRow>, incidents: Map<stri
   }
   const status = text(details.status);
   const paidAmount = num(details.amount_paid ?? bill.amount_paid ?? bill.amount);
+  // Confirming less than the balance leaves the bill Partially Paid.
+  const partial = details.partial_payment === true;
   if (details.payment_method === CASH_WALK_IN) {
-    return { ...common, type: 'cash', amount: paidAmount, method: CASH_WALK_IN, reference: text(pick('payment_reference')) };
+    return { ...common, type: 'cash', amount: paidAmount, method: CASH_WALK_IN, reference: text(pick('payment_reference')), partial };
   }
   if (status === 'for_verification') {
     return { ...common, type: 'submitted', amount: paidAmount, method: text(pick('payment_method')), reference: text(pick('payment_reference')) };
   }
-  if (status === 'paid') {
-    return { ...common, type: 'verified', amount: paidAmount, method: text(bill.payment_method), reference: text(bill.payment_reference) };
+  if (status === 'paid' || partial) {
+    // Newer entries carry the payment itself; older ones only the bill's last payment.
+    return { ...common, type: 'verified', amount: paidAmount, method: text(pick('payment_method')), reference: text(pick('payment_reference')), partial };
   }
   if (status === 'rejected') {
     return { ...common, type: 'rejected', amount: paidAmount, method: text(bill.payment_method), reference: text(details.verification_notes) };
@@ -197,7 +202,7 @@ export function TransactionHistory({ filter = '', onBack }: { filter?: string; o
   const columns = ['Date & Time', 'Transaction', 'Bill Ref', 'Service Ref', 'Customer', 'Amount', 'Method', 'Reference / OR', 'By'];
   const cellsOf = (tx: Tx) => [
     tx.at.toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }),
-    TX_LABEL[tx.type],
+    `${TX_LABEL[tx.type]}${tx.partial ? ' (Partial)' : ''}`,
     tx.ref,
     tx.serviceRef,
     tx.customer,

@@ -266,7 +266,7 @@ const paymentStatusLabel = (status: unknown): string =>
   String(status ?? 'unpaid').replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 const paymentTone = (status: unknown): Alert['tone'] => {
   if (['rejected', 'overdue', 'late'].includes(String(status))) return 'danger';
-  if (['unpaid', 'pending', 'for_verification'].includes(String(status))) return 'warn';
+  if (['unpaid', 'pending', 'for_verification', 'partially_paid'].includes(String(status))) return 'warn';
   return 'info';
 };
 

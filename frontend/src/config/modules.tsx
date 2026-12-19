@@ -31,7 +31,7 @@ const roleLabel = (role: unknown): string => ROLES.find((r) => r.value === role)
 /* ------------------------------------------------------------------ helpers */
 const GREEN = new Set(['active', 'resolved', 'completed', 'released', 'published', 'approved', 'in_stock', 'good', 'paid']);
 const RED = new Set(['inactive', 'rejected', 'cancelled', 'declined', 'needs_replacement', 'dispose', 'defective', 'overdue', 'critical', 'out_of_stock', 'unpaid']);
-const AMBER = new Set(['for_billing', 'for_estimation']);
+const AMBER = new Set(['for_billing', 'for_estimation', 'partially_paid']);
 
 function statusTone(v: unknown): StatusTone {
   const k = String(v ?? '').toLowerCase();
@@ -7414,8 +7414,72 @@ const billingStatusLabel = (value: unknown): string => {
   if (status === 'pending') return 'Unpaid';
   if (status === 'for_verification') return 'For Verification';
   if (status === 'rejected') return 'Payment Rejected';
+  if (status === PARTIALLY_PAID) return 'Partially Paid';
   return titleCase(status);
 };
+
+/* ------------------------------------------------- Partial payment (#3) */
+/** Part of the bill is paid, the rest is still owed. The bill stays open for the next payment. */
+const PARTIALLY_PAID = 'partially_paid';
+/** The confirmed payments on a bill (verified online or recorded cash), oldest first. */
+const installmentsOf = (bill: EntityRow): EntityRow[] => (Array.isArray(bill.installments) ? bill.installments as EntityRow[] : []);
+/** How much of a bill has been confirmed paid so far. */
+const paidSoFar = (bill: EntityRow): number => round2(installmentsOf(bill).reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0));
+/** What is still owed: the whole amount until a payment is confirmed, less each payment after. */
+const balanceOf = (bill: EntityRow): number =>
+  String(bill.status) === 'paid' ? 0 : Math.max(0, round2(Number(bill.amount ?? 0) - paidSoFar(bill)));
+/** Some of the bill is paid, but not all of it. */
+const isPartlyPaid = (bill: EntityRow): boolean => String(bill.status) !== 'paid' && paidSoFar(bill) > 0;
+/** The Amount cell of a billing table: the bill's amount, with what is left under it once partly paid. */
+const billAmountCell = (bill: EntityRow): TableCell =>
+  ({ text: money(bill.amount), sub: isPartlyPaid(bill) ? `Balance ${money(balanceOf(bill))}` : undefined });
+/** A customer can pay a bill in these states (all of it, or part of it). */
+const PAYABLE = ['pending', 'unpaid', 'overdue', PARTIALLY_PAID];
+
+/** The payments made on a bill so far, with what is still owed. */
+function InstallmentsTable({ row }: { row: EntityRow }) {
+  const list = installmentsOf(row);
+  // A bill paid in full at once already shows that payment in its details.
+  if (!list.length || (list.length === 1 && String(row.status) === 'paid')) return null;
+  const withProof = list.map((entry, i) => ({ entry, i })).filter(({ entry }) => Array.isArray(entry.proof) && entry.proof.length > 0);
+  return (
+    <>
+      <p className="detail-section-title">Payments Made</p>
+      <div className="charges-readonly-wrap">
+        <table className="charges-readonly-table installments-table">
+          <thead><tr><th>#</th><th>Date</th><th>Method</th><th>Reference / OR</th><th>Confirmed By</th><th className="num">Amount</th></tr></thead>
+          <tbody>
+            {list.map((entry, i) => (
+              <tr key={i}>
+                <td>{i + 1}</td>
+                <td>{dateShort(entry.date)}</td>
+                <td>{String(entry.method || '—')}</td>
+                <td>{String(entry.reference || '—')}</td>
+                <td>{String(entry.confirmed_by || '—')}</td>
+                <td className="num">{money(entry.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr><td colSpan={5}>Total Paid</td><td className="num">{money(paidSoFar(row))}</td></tr>
+            <tr><td colSpan={5}>Remaining Balance</td><td className="num">{money(balanceOf(row))}</td></tr>
+          </tfoot>
+        </table>
+      </div>
+      {withProof.length > 0 && (
+        <details className="installment-proofs">
+          <summary>Proof of the online payments ({withProof.length})</summary>
+          {withProof.map(({ entry, i }) => (
+            <div key={i}>
+              <small>Payment #{i + 1} · {dateShort(entry.date)} · {money(entry.amount)}</small>
+              <ImageGallery images={entry.proof} />
+            </div>
+          ))}
+        </details>
+      )}
+    </>
+  );
+}
 
 /** Online methods a customer can pay with; cash is paid at the office and recorded by staff. */
 const ONLINE_PAYMENT_METHODS = ['GCash', 'Maya', 'Bank Transfer'];
@@ -7435,8 +7499,8 @@ const periodLabel = (v: unknown, month: 'short' | 'long' = 'short'): string => {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString('en-US', { month, year: 'numeric' }) : '—';
 };
 const cubicMeters = (v: unknown): string => `${Number(v ?? 0).toLocaleString('en-PH', { maximumFractionDigits: 2 })} cu.m.`;
-/** What is still owed on a bill: all of it until the payment is verified or recorded. */
-const unpaidOf = (bill: EntityRow): number => (String(bill.status) === 'paid' ? 0 : Number(bill.amount ?? 0));
+/** What is still owed on a bill: all of it until a payment is confirmed, less each partial payment. */
+const unpaidOf = balanceOf;
 /** The current month as YYYY-MM: the default billing period, and the latest allowed. */
 const thisMonth = (): string => localTodayISO().slice(0, 7);
 const byPeriodDesc = (a: EntityRow, b: EntityRow) => String(b.billing_period ?? '').localeCompare(String(a.billing_period ?? ''));
@@ -7460,10 +7524,11 @@ function WalkInInstructions({ row }: { row: EntityRow }) {
       <strong>How to pay at the office</strong>
       <ol>
         <li>Go to our business office during office hours.</li>
-        <li>Give your bill reference <b>{String(row.ref_code ?? '')}</b> to the cashier and pay <b>{money(row.amount)}</b> in cash.</li>
+        <li>Give your bill reference <b>{String(row.ref_code ?? '')}</b> to the cashier and pay <b>{money(balanceOf(row))}</b> in cash{isPartlyPaid(row) ? ' (your remaining balance)' : ''}.</li>
         <li>Keep the Official Receipt (OR) the cashier gives you.</li>
         <li>Your bill will show as <b>Paid</b> once the Commercial Department records the payment. No upload is needed.</li>
       </ol>
+      <small>You may also pay only part of it. Your bill then shows as <b>Partially Paid</b>, and you pay the rest later.</small>
     </div>
   );
 }
@@ -7471,10 +7536,13 @@ function WalkInInstructions({ row }: { row: EntityRow }) {
 export function BillingDetails({ row, customer = false }: { row: EntityRow; customer?: boolean }) {
   const walkIn = isWalkInPending(row);
   const cash = isCashPayment(row) || walkIn;
+  const partly = isPartlyPaid(row);
   return (
     <>
       <div className="billing-amount-card">
-        <span>Amount Due</span><strong>{money(row.amount)}</strong><small>Due {dateShort(row.due_date)}</small>
+        {partly
+          ? <><span>Remaining Balance</span><strong>{money(balanceOf(row))}</strong><small>Paid {money(paidSoFar(row))} of {money(row.amount)} · Due {dateShort(row.due_date)}</small></>
+          : <><span>Amount Due</span><strong>{money(row.amount)}</strong><small>Due {dateShort(row.due_date)}</small></>}
       </div>
       {customer && row.status === 'rejected' && (
         <div className="payment-resubmit-hint" role="alert" style={{ marginBottom: 16 }}>
@@ -7495,7 +7563,9 @@ export function BillingDetails({ row, customer = false }: { row: EntityRow; cust
         {!customer && <DetailRow label="Customer">{String(row.customer_name ?? '')}</DetailRow>}
         {!customer && <DetailRow label="Email">{String(row.customer_email ?? '')}</DetailRow>}
         <DetailRow label="Status">{billingStatusLabel(row.status)}</DetailRow>
-        <DetailRow label="Payment Method">{walkIn ? 'Walk-in (pay at the office)' : String(row.payment_method ?? '—')}</DetailRow>
+        {partly && <DetailRow label="Bill Amount">{money(row.amount)}</DetailRow>}
+        {partly && <DetailRow label="Paid So Far">{money(paidSoFar(row))}</DetailRow>}
+        <DetailRow label="Payment Method">{walkIn ? 'Walk-in (pay at the office)' : String(row.payment_method || '—')}</DetailRow>
         {!cash && <DetailRow label="Account Name">{String(row.account_name ?? '—')}</DetailRow>}
         {!cash && <DetailRow label="Account Number">{String(row.account_number ?? '—')}</DetailRow>}
         {Boolean(row.payment_reference) && <DetailRow label={cash ? 'OR Number' : 'Submitted Reference'}>{String(row.payment_reference)}</DetailRow>}
@@ -7507,6 +7577,7 @@ export function BillingDetails({ row, customer = false }: { row: EntityRow; cust
       {walkIn && (customer
         ? <WalkInInstructions row={row} />
         : <div className="payment-resubmit-hint">The customer will pay in cash at the office. Use <b>Record Cash</b> once they pay.</div>)}
+      <InstallmentsTable row={row} />
       {chargeLines(row).length > 0 && <><p className="detail-section-title">Statement of Account</p>{isCostBreakdown(chargeLines(row)) ? <CostBreakdownTable lines={chargeLines(row)} total={row.amount} /> : <ChargesTable lines={chargeLines(row)} total={row.amount} />}</>}
       {!cash && Array.isArray(row.payment_qr) && row.payment_qr.length > 0 && <><p className="detail-section-title">Scan to Pay</p><ImageGallery images={row.payment_qr} /></>}
       {Array.isArray(row.payment_proof) && row.payment_proof.length > 0 && <><p className="detail-section-title">Payment Proof</p><ImageGallery images={row.payment_proof} /></>}
@@ -7526,17 +7597,21 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
     ? WALK_IN
     : ONLINE_PAYMENT_METHODS.find((m) => offered.includes(m))
       ?? (/bank/i.test(offered) ? 'Bank Transfer' : /face to face/i.test(offered) ? WALK_IN : 'GCash');
+  const balance = balanceOf(c.row);
+  const partly = isPartlyPaid(c.row);
   const [method, setMethod] = useState(defaultMethod);
-  const [amount, setAmount] = useState(String(c.row.amount ?? ''));
+  const [amount, setAmount] = useState(String(balance));
   const [paymentDate, setPaymentDate] = useState(todayISO());
   const [reference, setReference] = useState('');
   const [proof, setProof] = useState<string[]>([]);
-  const payable = ['pending', 'unpaid', 'overdue'].includes(String(c.row.status));
+  const payable = PAYABLE.includes(String(c.row.status));
   const walkIn = method === WALK_IN;
+  // Less than the balance is a partial payment: the rest stays on the bill.
+  const short = Number(amount) > 0 && Number(amount) < balance;
 
   const resetForm = () => {
     setMethod(defaultMethod);
-    setAmount(String(c.row.amount ?? ''));
+    setAmount(String(balance));
     setPaymentDate(todayISO());
     setReference('');
     setProof([]);
@@ -7565,6 +7640,10 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
       notify('Complete every payment field and attach a screenshot.', 'error');
       return;
     }
+    if (Number(amount) > balance) {
+      notify(`The amount is more than your remaining balance of ${money(balance)}.`, 'error');
+      return;
+    }
     setSaving(true);
     try {
       await resourceService.update('payments', c.row.id, {
@@ -7573,7 +7652,9 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
         status: 'for_verification',
       });
       await c.reload();
-      notify('Payment proof submitted for verification.');
+      notify(short
+        ? `Partial payment submitted for verification. Once verified, ${money(round2(balance - Number(amount)))} will remain on your bill.`
+        : 'Payment proof submitted for verification.');
       setResubmitOpen(false);
       setOpen(false);
     } catch (cause) {
@@ -7613,7 +7694,7 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
         {(payable || isRejected) && (
           <div style={{ marginTop: 20, display: 'flex', justifyContent: 'flex-end' }}>
             <button className="btn-primary" type="button" onClick={isRejected ? openResubmit : () => { setOpen(false); setResubmitOpen(true); resetForm(); }}>
-              {isRejected ? 'Resubmit Payment' : isWalkInPending(c.row) ? 'Change Payment Method' : 'Submit Payment'}
+              {isRejected ? 'Resubmit Payment' : isWalkInPending(c.row) ? 'Change Payment Method' : partly ? 'Pay Remaining Balance' : 'Submit Payment'}
             </button>
           </div>
         )}
@@ -7630,9 +7711,11 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
         submitting={saving}
       >
         <div className="billing-amount-card" style={{ marginBottom: 20 }}>
-          <span>Amount Due</span>
-          <strong>{money(c.row.amount)}</strong>
-          <small>Bill {String(c.row.ref_code)} · Due {dateShort(c.row.due_date)}</small>
+          <span>{partly ? 'Remaining Balance' : 'Amount Due'}</span>
+          <strong>{money(balance)}</strong>
+          <small>
+            Bill {String(c.row.ref_code)}{partly ? ` · Paid ${money(paidSoFar(c.row))} of ${money(c.row.amount)}` : ''} · Due {dateShort(c.row.due_date)}
+          </small>
         </div>
         {!walkIn && Array.isArray(c.row.payment_qr) && (c.row.payment_qr as string[]).length > 0 && (
           <>
@@ -7656,7 +7739,14 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
           {!walkIn && <>
           <div className="form-group">
             <label>Amount Paid (₱)</label>
-            <input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input type="number" min="0.01" max={balance} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <small style={{ display: 'block', marginTop: 4, color: Number(amount) > balance ? '#e25577' : short ? '#b45309' : 'var(--muted)' }}>
+              {Number(amount) > balance
+                ? `More than the ${partly ? 'remaining balance' : 'amount due'} (${money(balance)}).`
+                : short
+                  ? `Partial payment: ${money(round2(balance - Number(amount)))} will remain on your bill.`
+                  : 'You may pay less than this (partial payment) and pay the rest later.'}
+            </small>
           </div>
           <div className="form-group">
             <label>Payment Date</label>
@@ -7688,16 +7778,19 @@ function RecordCashPaymentAction({ c }: { c: RowActionCtx }) {
   const [orNumber, setOrNumber] = useState('');
   const [paidOn, setPaidOn] = useState(todayISO());
   const [saving, setSaving] = useState(false);
-  if (!['pending', 'unpaid', 'overdue', 'rejected'].includes(String(c.row.status)) || c.archived) return null;
+  if (![...PAYABLE, 'rejected'].includes(String(c.row.status)) || c.archived) return null;
+  const balance = balanceOf(c.row);
+  const partly = isPartlyPaid(c.row);
 
   const start = () => {
-    setAmount(String(c.row.amount ?? ''));
+    setAmount(String(balance));
     setOrNumber('');
     setPaidOn(todayISO());
     setOpen(true);
   };
   const save = async () => {
     if (!(Number(amount) > 0)) return notify('Enter the amount received.', 'error');
+    if (Number(amount) > balance) return notify(`The amount is more than the ${partly ? 'remaining balance' : 'amount due'} of ${money(balance)}.`, 'error');
     if (!orNumber.trim()) return notify('Enter the Official Receipt (OR) number.', 'error');
     if (!paidOn) return notify('Enter the payment date.', 'error');
     setSaving(true);
@@ -7710,27 +7803,32 @@ function RecordCashPaymentAction({ c }: { c: RowActionCtx }) {
         verification_notes: `Walk-in cash payment, OR #${orNumber.trim()}`,
       });
       await Promise.all([c.reload(), reloadStats()]);
-      notify(`Cash payment recorded. Bill ${String(c.row.ref_code ?? '')} is now Paid.${canGeneratedNote(settled)}`);
+      notify(String(settled.status) === 'paid'
+        ? `Cash payment recorded. Bill ${String(c.row.ref_code ?? '')} is now Paid.${canGeneratedNote(settled)}`
+        : `Partial payment of ${money(amount)} recorded. Remaining balance on ${String(c.row.ref_code ?? '')}: ${money(balanceOf(settled))}.`);
       setOpen(false);
     } catch (cause) {
       notify(cause instanceof ApiError ? cause.message : 'Could not record the cash payment.', 'error');
     } finally { setSaving(false); }
   };
-  const short = Number(amount) > 0 && Number(amount) < Number(c.row.amount ?? 0);
+  // Less than the balance is a partial payment: the bill stays open for the rest.
+  const short = Number(amount) > 0 && Number(amount) < balance;
+  const over = Number(amount) > balance;
   return (
     <>
       <button className="btn-action" type="button" onClick={start}>Record Cash</button>
-      <Modal title={`Record Cash Payment — ${String(c.row.ref_code ?? '')}`} open={open} onClose={() => setOpen(false)} onSubmit={save} submitText="Mark as Paid" submitting={saving}>
+      <Modal title={`Record Cash Payment — ${String(c.row.ref_code ?? '')}`} open={open} onClose={() => setOpen(false)} onSubmit={save} submitText={short ? 'Record Partial Payment' : 'Mark as Paid'} submitting={saving}>
         <div className="billing-amount-card" style={{ marginBottom: 16 }}>
-          <span>Amount Due</span>
-          <strong>{money(c.row.amount)}</strong>
-          <small>{String(c.row.customer_name ?? '')} · Due {dateShort(c.row.due_date)}</small>
+          <span>{partly ? 'Remaining Balance' : 'Amount Due'}</span>
+          <strong>{money(balance)}</strong>
+          <small>{String(c.row.customer_name ?? '')}{partly ? ` · Paid ${money(paidSoFar(c.row))} of ${money(c.row.amount)}` : ''} · Due {dateShort(c.row.due_date)}</small>
         </div>
         <div className="form-grid">
           <div className="form-group">
             <label>Amount Received (₱)</label>
-            <input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            {short && <small style={{ display: 'block', marginTop: 4, color: '#b45309' }}>Less than the amount due.</small>}
+            <input type="number" min="0.01" max={balance} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            {short && <small style={{ display: 'block', marginTop: 4, color: '#b45309' }}>Partial payment: {money(round2(balance - Number(amount)))} will remain unpaid.</small>}
+            {over && <small style={{ display: 'block', marginTop: 4, color: '#e25577' }}>More than the {partly ? 'remaining balance' : 'amount due'}.</small>}
           </div>
           <div className="form-group">
             <label>Payment Date</label>
@@ -7741,7 +7839,11 @@ function RecordCashPaymentAction({ c }: { c: RowActionCtx }) {
           <label>Official Receipt (OR) Number</label>
           <input value={orNumber} onChange={(e) => setOrNumber(e.target.value)} placeholder="e.g. 0012345" />
         </div>
-        <small style={{ color: 'var(--muted)' }}>No proof upload needed — the bill is marked Paid right away{c.row.incident_ref ? ' and its complaint is resolved' : ''}.</small>
+        <small style={{ color: 'var(--muted)' }}>
+          {short
+            ? `No proof upload needed. The bill becomes Partially Paid and stays open for the rest${c.row.incident_ref ? '; its complaint is resolved once the bill is fully paid' : ''}.`
+            : `No proof upload needed — the bill is marked Paid right away${c.row.incident_ref ? ' and its complaint is resolved' : ''}.`}
+        </small>
       </Modal>
     </>
   );
@@ -7755,18 +7857,23 @@ function BillingReviewAction({ c }: { c: RowActionCtx }) {
   const [notes, setNotes] = useState(String(c.row.verification_notes ?? ''));
   const [saving, setSaving] = useState(false);
   const reviewable = c.row.status === 'for_verification';
+  const balance = balanceOf(c.row);
+  // The customer sent less than what is owed: verifying it is a partial payment.
+  const partial = reviewable && Number(c.row.amount_paid) > 0 && Number(c.row.amount_paid) < balance;
   const decide = async (status: 'paid' | 'rejected') => {
     if (status === 'rejected' && !notes.trim()) return notify('Enter a rejection reason for the customer.', 'error');
     setSaving(true);
     try {
       const decided = await resourceService.update('payments', c.row.id, { status, verification_notes: notes.trim() });
+      // A partial payment leaves the bill open: its complaint stays in Billing.
+      const settled = String(decided.status) === 'paid';
 
       // Auto-update the linked incident status.
       const incidentRef = String(c.row.incident_ref ?? '').trim();
       if (incidentRef) {
         const incident = stats.incidents.find((i) => String(i.ref_code ?? '') === incidentRef);
         if (incident && !incident.archived) {
-          if (status === 'paid' && String(incident.status) === 'for_billing') {
+          if (status === 'paid' && settled && String(incident.status) === 'for_billing') {
             // Payment confirmed → incident is fully resolved.
             try {
               await resourceService.update('incidents', String(incident.id), { status: 'resolved' });
@@ -7781,9 +7888,11 @@ function BillingReviewAction({ c }: { c: RowActionCtx }) {
       }
 
       await c.reload();
-      notify(status === 'paid'
-        ? `Payment verified as Paid.${incidentRef ? ' Incident marked as Resolved.' : ''}${canGeneratedNote(decided)}`
-        : `Payment rejected; customer may resubmit.${incidentRef ? ' Incident marked as Declined.' : ''}`);
+      notify(status === 'rejected'
+        ? `Payment rejected; customer may resubmit.${incidentRef ? ' Incident marked as Declined.' : ''}`
+        : settled
+          ? `Payment verified as Paid.${incidentRef ? ' Incident marked as Resolved.' : ''}${canGeneratedNote(decided)}`
+          : `Partial payment verified. Remaining balance: ${money(balanceOf(decided))}. The bill is Partially Paid.`);
       setOpen(false);
     } catch (cause) {
       notify(cause instanceof ApiError ? cause.message : 'Could not review payment.', 'error');
@@ -7794,10 +7903,17 @@ function BillingReviewAction({ c }: { c: RowActionCtx }) {
     <Modal title={`${reviewable ? 'Review' : 'Payment'} ${c.row.ref_code}`} open={open} wide onClose={() => setOpen(false)} printable printedBy={gmPrint.printedBy}>
       <BillingDetails row={c.row} />
       {reviewable && <div className="payment-review-controls">
+        {partial && (
+          <div className="payment-resubmit-hint" role="note" style={{ marginBottom: 14 }}>
+            <b>Partial payment.</b> The customer sent {money(c.row.amount_paid)} of the {money(balance)} still owed.
+            Verifying it leaves {money(round2(balance - Number(c.row.amount_paid)))} unpaid, and the bill stays open as Partially Paid
+            {c.row.incident_ref ? '. Its complaint is resolved once the bill is fully paid.' : '.'}
+          </div>
+        )}
         <div className="form-group"><label>Verification Notes / Rejection Reason</label><textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Required when rejecting" /></div>
         <div className="payment-review-actions">
           <button className="btn-secondary payment-reject" disabled={saving} onClick={() => void decide('rejected')}>Reject Payment</button>
-          <button className="btn-primary" disabled={saving} onClick={() => void decide('paid')}>Verify as Paid</button>
+          <button className="btn-primary" disabled={saving} onClick={() => void decide('paid')}>{partial ? 'Verify Partial Payment' : 'Verify as Paid'}</button>
         </div>
       </div>}
     </Modal>
@@ -8330,7 +8446,18 @@ function StaffBillActions({ c }: { c: RowActionCtx }) {
 /** How a bill was actually paid; before payment its method is only the offered destination. */
 const paidVia = (r: EntityRow): string => (isWalkInPending(r)
   ? 'Walk-in (to pay at office)'
-  : ['paid', 'for_verification'].includes(String(r.status)) ? String(r.payment_method || '—') : '—');
+  : ['paid', 'for_verification'].includes(String(r.status)) ? String(r.payment_method || '—')
+  // Partly paid: how the last payment came in.
+  : String(installmentsOf(r).slice(-1)[0]?.method || '—'));
+
+/** The Unpaid metric of a billing table: bills with something still owed, partly paid ones included. */
+const unpaidMetric = (id: string, rows: EntityRow[]): Metric => {
+  const partial = count(rows, (r) => String(r.status) === PARTIALLY_PAID);
+  return {
+    ...metric(id, 'Unpaid', count(rows, (r) => ['pending', 'unpaid', PARTIALLY_PAID].includes(String(r.status))), 'clock', 'revenue'),
+    hint: partial === '0' ? undefined : `${partial} partially paid`,
+  };
+};
 
 /**
  * Billing has two parts that are never mixed (#11): Service Bills (final bills
@@ -8363,7 +8490,7 @@ export function BillingModule({ filter, navigate }: ModuleProps) {
     { header: 'Ref', cell: (r) => ({ text: String(r.ref_code), strong: true }) },
     ...(!customer ? [{ header: 'Customer', cell: (r: EntityRow) => String(r.customer_name ?? '') }] : []),
     { header: 'Service Ref', cell: (r) => String(r.job_order_ref || r.incident_ref || '—') },
-    { header: 'Amount', cell: (r) => money(r.amount) },
+    { header: 'Amount', cell: billAmountCell },
     { header: 'Due Date', cell: (r) => dateShort(r.due_date) },
     { header: 'Paid Via', cell: paidVia },
     { header: 'Status', cell: (r) => ({ ...statusCell(r.status), text: billingStatusLabel(r.status) }) },
@@ -8403,7 +8530,7 @@ export function BillingModule({ filter, navigate }: ModuleProps) {
           renderCreate={!customer ? ({ reload }) => <BillingControls onCreated={reload} profiles={profiles} onPaymentOptions={navigate ? () => navigate('payment-options') : undefined} onTransactions={navigate ? () => navigate('transactions') : undefined} /> : undefined}
           metrics={(rows) => [
             metric('bill1', customer ? 'My Bills' : 'Total Bills', String(rows.length), 'credit-card', 'customers'),
-            metric('bill2', 'Unpaid', count(rows, (r) => ['pending', 'unpaid'].includes(String(r.status))), 'clock', 'revenue'),
+            unpaidMetric('bill2', rows),
             metric('bill3', 'For Verification', count(rows, (r) => r.status === 'for_verification'), 'shield', 'profit'),
             metric('bill4', 'Paid', count(rows, (r) => r.status === 'paid'), 'check-circle', 'invoices'),
           ]}
@@ -8543,7 +8670,7 @@ function WaterBillsModule({ filter, navigate, profiles }: { filter: string; navi
     { header: 'CAN', cell: (r) => String(r.customer_account_number || '—') },
     { header: 'Billing Period', cell: (r) => periodLabel(r.billing_period) },
     { header: 'Consumption', cell: (r) => cubicMeters(r.consumption) },
-    { header: 'Amount', cell: (r) => money(r.amount) },
+    { header: 'Amount', cell: billAmountCell },
     { header: 'Due Date', cell: (r) => dateShort(r.due_date) },
     // No Paid Via column here, so the table fits; how it was paid is in View.
     { header: 'Status', cell: (r) => ({ ...statusCell(r.status), text: billingStatusLabel(r.status) }) },
@@ -8629,7 +8756,7 @@ function WaterBillingPanel({ filter }: { filter: string }) {
           period,
           { text: cubicMeters(bill.consumption) },
           { text: money(bill.amount) },
-          { text: money(unpaidOf(bill)) },
+          { text: money(unpaidOf(bill)), sub: isPartlyPaid(bill) ? `Paid ${money(paidSoFar(bill))}` : undefined },
           { text: dateShort(bill.due_date) },
           { ...statusCell(bill.status), text: billingStatusLabel(bill.status) },
         ],
@@ -8637,22 +8764,48 @@ function WaterBillingPanel({ filter }: { filter: string }) {
     }),
   };
 
-  const payments = bills
-    .filter((bill) => ['paid', 'for_verification', 'rejected'].includes(String(bill.status)) && (bill.payment_date || bill.paid_date))
-    .sort((a, b) => String(b.payment_date || b.paid_date).localeCompare(String(a.payment_date || a.paid_date)));
+  // One line per payment (#3): each confirmed payment of a bill paid in parts,
+  // then the payment still waiting for verification or rejected.
+  interface PaymentLine { id: string; date: string; bill: EntityRow; amount: unknown; method: unknown; reference: unknown; status: TableCell }
+  const payments: PaymentLine[] = bills.flatMap((bill) => {
+    const lines: PaymentLine[] = installmentsOf(bill).map((entry, i, list) => ({
+      id: `${String(bill.id)}:${i}`,
+      date: String(entry.date ?? ''),
+      bill,
+      amount: entry.amount,
+      method: entry.method,
+      reference: entry.reference,
+      // The payment that settled the bill shows Paid; the ones before it are partial payments.
+      status: String(bill.status) === 'paid' && i === list.length - 1
+        ? { ...statusCell('paid'), text: 'Paid' }
+        : { text: 'Partial Payment', status: 'paid' },
+    }));
+    const status = String(bill.status);
+    const date = String(bill.payment_date || bill.paid_date || '');
+    // A bill paid before partial payments has no list: its one payment is on the bill.
+    const pending = ['for_verification', 'rejected'].includes(status) || (status === 'paid' && !lines.length);
+    if (pending && date) {
+      lines.push({
+        id: String(bill.id), date, bill,
+        amount: bill.amount_paid ?? bill.amount, method: bill.payment_method, reference: bill.payment_reference,
+        status: { ...statusCell(bill.status), text: billingStatusLabel(bill.status) },
+      });
+    }
+    return lines;
+  }).sort((a, b) => b.date.localeCompare(a.date));
   const history: ResourceTable = {
     id: 'water-payment-history',
     columns: ['Payment Date', 'Billing Period', 'Bill Ref', 'Amount Paid', 'Paid Via', 'Reference / OR', 'Status'],
-    rows: payments.map((bill) => ({
-      id: String(bill.id),
+    rows: payments.map((line) => ({
+      id: line.id,
       cells: [
-        { text: dateShort(bill.payment_date || bill.paid_date) },
-        { text: periodLabel(bill.billing_period) },
-        { text: String(bill.ref_code ?? ''), strong: true },
-        { text: money(bill.amount_paid ?? bill.amount) },
-        { text: String(bill.payment_method || '—') },
-        { text: String(bill.payment_reference || '—') },
-        { ...statusCell(bill.status), text: billingStatusLabel(bill.status) },
+        { text: dateShort(line.date) },
+        { text: periodLabel(line.bill.billing_period) },
+        { text: String(line.bill.ref_code ?? ''), strong: true },
+        { text: money(line.amount) },
+        { text: String(line.method || '—') },
+        { text: String(line.reference || '—') },
+        line.status,
       ],
     })),
   };

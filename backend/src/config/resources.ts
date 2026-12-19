@@ -222,8 +222,10 @@ export const RESOURCES: Record<string, ResourceDef> = {
     numeric: ['amount', 'amount_paid', 'consumption'],
     nullable: ['due_date', 'paid_date', 'payment_date', 'billing_period'],
     // Only water bills send these: without the migration they must not be
-    // saved as a plain service bill.
-    critical: ['bill_type', 'billing_period', 'consumption', 'customer_account_number'],
+    // saved as a plain service bill. The server alone writes `installments`
+    // (each confirmed payment, for partial payments): a payment must never be
+    // confirmed without it being kept.
+    critical: ['bill_type', 'billing_period', 'consumption', 'customer_account_number', 'installments'],
     autoKeys: [{ column: 'ref_code', prefix: 'PAY', digits: 5 }],
   },
 

@@ -1,7 +1,7 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at #11.
+Huling update: **2026-12-20**. Tapos na lahat, #1 hanggang #11 (ang huli ay #3, partial payment).
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
@@ -9,7 +9,7 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at 
 |---|---|---|---|
 | 1 | Bagong account: "New connection" lang, complaints pag registered na | ✅ | — |
 | 2 | "Walk-in" na option sa payment | ✅ | — |
-| 3 | Partial payment | ⬜ | Mabigat |
+| 3 | Partial payment | ✅ | — |
 | 4 | Date **at time** ng pag-file ng complaint | ✅ | — |
 | 5 | Commercial makikita ang availability ng contractor (New connection) | ✅ | — |
 | 6 | Materials ni ZS = materials ng request, puwede mag-add ng non-stock | ✅ | — |
@@ -21,13 +21,13 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at 
 
 ## Buod
 
-- **Tapos na:** #1, #2, #4, #5, #6, #7, #8, #9, #10, at #11. Gumagana na ang mga ito, kailangan lang i-test sa demo. Sa #11, i-run muna ang `backend/supabase/water-billing-migration.sql`.
+- **Tapos na:** lahat, #1 hanggang #11. Gumagana na ang mga ito, kailangan lang i-test sa demo. I-run muna ang `backend/supabase/water-billing-migration.sql` (#11) at `backend/supabase/partial-payment-migration.sql` (#3), o i-restart ang backend kung naka-set ang `SUPABASE_ACCESS_TOKEN`.
 - **Madaling gawin (mabilis matapos):** wala na
 - **Katamtaman:** wala na
-- **Mabigat (malaking pagbabago sa database):** #3 (partial payment)
-- **Kailangan munang desisyunan bago gawin:** #3 (ma-g-generate ba ang CAN o maresolve ba ang complaint kahit partial pa lang ang bayad)
+- **Mabigat (malaking pagbabago sa database):** wala na
+- **Kailangan munang desisyunan bago gawin:** wala na. Sa #3, pinili na **buong bayad** muna bago ma-generate ang CAN at bago maresolve ang complaint (puwedeng baguhin kung iba ang gusto ng panel).
 
-**Natitira:** #3 na lang. Gagawin ito nang isang beses para sa service bills at water bills, dahil iisang `payments` table na ang gamit nila.
+**Natitira:** wala na. I-test na lang sa demo ang bawat item.
 
 ---
 
@@ -75,19 +75,33 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at 
 - [ ] Totoong address at oras ng opisina sa instructions. Sa ngayon, "our business office during office hours" lang ang nakasulat.
 - [ ] I-test sa demo: customer → My Billing → View / Pay → Submit Payment → Walk-in → Confirm Walk-in, tapos Commercial → Billing → Record Cash
 
-## 3. ⬜ Partial payment
+## 3. ✅ Partial payment
 - Hindi lang full payment. Puwedeng **hulugan**.
 
-**Ngayon:**
-- Puwedeng i-type ang mas mababang halaga. May babala pa nga si Record Cash na "Less than the amount due". Pero **nagiging Paid pa rin ang buong bill**.
-- Isang payment lang ang kaya ng isang bill (iisang `amount_paid` sa `payments` table).
+**Ginawa (2026-12-20):** iisa ang ayos para sa service bills at water bills, dahil iisang `payments` table ang gamit nila.
+- **Database:** bagong column na `payments.installments` (listahan ng bawat bayad na na-confirm: halaga, paraan, reference/OR, petsa, sino ang nag-confirm, at proof), at bagong status na **`partially_paid`**. Migration: `backend/supabase/partial-payment-migration.sql` (nasa `schema.sql` na rin).
+- **Customer (online):** sa Submit Payment, ang default na halaga ay ang buong balance pero puwedeng **mas mababa**. Lumalabas kung magkano ang matitira. Bawal lumampas sa balance (sa frontend at backend).
+- **Commercial / GM (Verify):** kapag mas mababa sa balance ang ipinadala, may paalala na partial ito at **Verify Partial Payment** ang button. Pagka-verify, napupunta ang bayad sa listahan at nagiging **Partially Paid** ang bill. Kapag naubos na ang balance, **Paid** na.
+- **Record Cash (walk-in):** puwede ring mas mababa sa balance. **Record Partial Payment** ang button, at Partially Paid ang bill pagkatapos. Bawal lumampas sa balance. Bawal din ang Record Cash habang may online payment na naghihintay ng verification.
+- **Puwedeng magbayad ulit** hanggang maubos ang balance: online, Walk-in, o pinaghalo. **Pay Remaining Balance** ang button ng customer. Kapag na-reject ang isang hulog, hindi nawawala ang mga naunang bayad.
+- **Bill details:** **Remaining Balance** ang malaking numero ("Paid ₱X of ₱Y"), may **Paid So Far**, at table na **Payments Made** (bawat hulog, Total Paid, Remaining Balance). Nakatago sa ilalim ang proof ng bawat online na hulog.
+- **Billing tables:** "Balance ₱X" sa ilalim ng Amount, "Partially Paid" na status (kulay amber), at kasama ang partially paid sa bilang ng **Unpaid** (may "N partially paid" sa ilalim).
+- **Water Billing:** ang Total Unpaid, Previous Unpaid, at Latest Unpaid ay ang natitirang balance na. Sa Payment History, **isang row bawat hulog** ("Partial Payment", tapos "Paid" sa huling hulog).
+- **Transaction History:** bawat hulog ay sariling entry, may "(Partial)" sa label (hal. "Cash Payment (Partial)") at ang halaga ng hulog na iyon. Kasama sa Total Collected.
+- **Monthly Report:** ang Collected ay bilang na ng **bayad** sa buwang iyon (kasama ang mga hulog), at balance na ang "not yet paid".
+- Hindi mapapababa ni Commercial ang amount ng bill sa halagang nabayaran na.
+- Code: `confirmInstallment` sa `backend/src/services/resource.service.ts`; `InstallmentsTable`, `CustomerBillingAction`, `RecordCashPaymentAction`, at `BillingReviewAction` sa `frontend/src/config/modules.tsx`; `TransactionHistory.tsx`; `MonthlyReport.tsx`.
+- Tests: `backend/tests/partial-payment.test.mjs` (12 tests, pasado). Pasado pa rin ang walk-in at water billing tests.
 
-**Kulang:**
-- [ ] Bagong table (o listahan) ng mga bayad bawat bill
-- [ ] Status na **Partially Paid** at **Remaining Balance**
-- [ ] Puwedeng magbayad ulit hanggang maubos ang balance (online man o walk-in)
-- [ ] Ipakita sa Transaction History ang bawat hulog
-- [ ] Desisyon: ma-g-generate ba ang CAN o maresolve ba ang complaint kahit partial pa lang ang bayad?
+**Desisyon (2026-12-20):** ma-g-generate ang CAN (Application Fee) at maresolve ang complaint kapag **buo na ang bayad**, hindi sa partial. Habang Partially Paid, nasa Billing pa rin ang complaint.
+
+**Kailangan bago i-demo:**
+- [ ] I-run ang `backend/supabase/partial-payment-migration.sql` sa Supabase SQL editor (o i-restart ang backend kung naka-set ang `SUPABASE_ACCESS_TOKEN`). Kapag hindi pa, sasabihin ng app na kulang ang `installments` column o hindi pa puwede ang Partially Paid.
+- [ ] I-test sa demo: Commercial → Record Cash na kalahati lang → dapat Partially Paid → Customer → View / Pay → Pay Remaining Balance → Commercial → Verify → dapat Paid at Resolved ang complaint
+
+**Puwedeng idagdag pa (optional):**
+- [ ] Minimum na hulog (hal. hindi bababa sa 20% ng bill), kung hihilingin ng panel
+- [ ] Gawing "Overdue" ang partially paid na bill na lumampas na sa due date (sa ngayon, Partially Paid pa rin ang nakalagay)
 
 ## 4. ✅ Date at time ng pag-file ng complaint
 
@@ -201,7 +215,7 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at 
 **Ginawa:**
 - Bagong menu na **Monthly Report** sa sidebar ni GM (`frontend/src/views/reports/MonthlyReport.tsx`, `roleViews.tsx`).
 - Pipili ng **buwan** (may ‹ › para sa nakaraan at susunod na buwan). Sa itaas, may buod: Total Collected, Total Billed, Materials Released, Complaints Filed, at Job Orders Completed.
-- **Billing & Collections:** mga bill na in-issue ngayong buwan, mga nakolekta (hiwalay ang online at walk-in cash), at mga bill ngayong buwan na hindi pa bayad. Ang "collected" ay ayon sa petsa ng bayad (`paid_date`), kaya kasama ang mga bill na galing sa nakaraang buwan.
+- **Billing & Collections:** mga bill na in-issue ngayong buwan, mga nakolekta (hiwalay ang online at walk-in cash), at ang balance ng mga bill ngayong buwan na hindi pa bayad. Ang "collected" ay ayon sa petsa ng bayad, kaya kasama ang mga bill na galing sa nakaraang buwan. Mula sa #3 (2026-12-20), bawat hulog ay binibilang sa buwan kung kailan ito binayaran.
 - **Materials Released:** lahat ng MRF na na-release ngayong buwan (`released_at`). Pinagsama bawat material, may quantity at cost (FIFO). "Non-stock" ang nakalagay sa mga custom item.
 - **Complaints Filed:** bilang ayon sa category at concern, at ayon sa status (kung ano ang status ngayon).
 - **Job Orders Completed:** ref, title, team, team leader, petsa ng pagkatapos, at kaugnay na complaint. Ang petsa ay galing sa audit log, kung kailan ginawang Completed.
@@ -230,7 +244,7 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at 
 - **Customer → My Billing:** dalawang tab na, **Service Bills** at **Water Billing**. Hindi pinagsasama.
 - **Water Billing tab (kopya ng picture):** CAN sa itaas, tapos isang row bawat buwan ng napiling taon (Jan hanggang Dec): Billing Period, Consumption, Amount, Total Unpaid, Due Date, Status, at **View / Pay**. "—" ang buwan na wala pang bill. May **Print**.
 - **Total Unpaid** sa itaas = **Previous Unpaid** (mga lumang bill na hindi pa bayad) + **Latest Unpaid** (ang pinakabagong bill). Sa bawat row, ang Total Unpaid ay ang natitirang bayad sa bill na iyon (0 kapag bayad na), gaya ng nasa picture.
-- **Payment History:** petsa ng bayad, buwan, bill ref, halagang binayad, paraan ng bayad, reference/OR, at status.
+- **Payment History:** petsa ng bayad, buwan, bill ref, halagang binayad, paraan ng bayad, reference/OR, at status. Mula sa #3, isang row bawat hulog.
 - Walang tabs kapag walang CAN ang customer. Service bills lang ang makikita niya.
 - Sa Transaction History, "Water bill · Jan 2026" ang nakalagay sa Service Ref.
 - **Ayos ng billing tables (2026-12-19):** may sariling column widths na ang bawat billing table (Service Bills, Water Bills, Water Billing, Payment History). Hindi na nagpapatong ang headers, hindi na naiipit ang Status, at hindi na napuputol ang buttons. Kagaya na ng Incidents ang buttons: **Record Cash** full width sa itaas (habang hindi pa bayad), tapos **View / Edit / Archive** na pantay ang lapad sa isang hilera. Wala nang Paid Via sa Water Bills table ng staff para kumasya; nasa View ito.

@@ -6788,6 +6788,14 @@ input:checked + .slider:before {
 .charges-readonly-table tfoot td { border-top: 2px solid var(--line-strong); border-bottom: none; font-weight: 700; font-size: 13.5px; }
 .charges-readonly-table tfoot td.num { font-size: 15px; color: var(--text); }
 .charges-readonly-table td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+/* Partial payment (#3): the payments made on a bill */
+.installments-table { min-width: 560px; }
+.installments-table td:nth-child(2) { white-space: nowrap; }
+.installment-proofs { margin-top: 10px; }
+.installment-proofs summary { cursor: pointer; color: var(--text-soft); font-size: 13px; font-weight: 600; }
+.installment-proofs > div { margin-top: 10px; display: grid; gap: 6px; }
+.installment-proofs small { color: var(--muted); }
+.walk-in-instructions > small { display: block; margin-top: 8px; color: var(--text-soft); }
 /* Monthly Report (GM) */
 .monthly-report { display: grid; gap: 18px; }
 .report-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }

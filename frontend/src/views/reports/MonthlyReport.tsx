@@ -39,6 +39,23 @@ const billAmount = (r: EntityRow) => Number(r.amount ?? 0) || 0;
 /** What was actually received for a paid bill. */
 const collectedAmount = (r: EntityRow) =>
   r.amount_paid !== null && r.amount_paid !== undefined && r.amount_paid !== '' ? Number(r.amount_paid) || 0 : billAmount(r);
+/** A bill's confirmed payments (verified online or recorded cash), for bills paid in parts (#3). */
+const installmentsOf = (r: EntityRow): EntityRow[] => (Array.isArray(r.installments) ? r.installments as EntityRow[] : []);
+/** What is still owed on a bill: its amount less the payments made, or nothing once Paid. */
+const balanceOf = (r: EntityRow) =>
+  String(r.status) === 'paid' ? 0 : Math.max(0, billAmount(r) - installmentsOf(r).reduce((s, i) => s + (Number(i.amount) || 0), 0));
+/**
+ * Every payment received on a bill, each as a row with its own amount, method
+ * and date: one per payment of a bill paid in parts, or the single payment of
+ * a bill paid before partial payments were kept.
+ */
+const paymentsOf = (r: EntityRow): EntityRow[] => {
+  const list = installmentsOf(r);
+  if (list.length) {
+    return list.map((i) => ({ ...r, amount_paid: i.amount, payment_method: i.method, paid_date: String(i.date || '').slice(0, 10) || String(i.confirmed_at ?? '').slice(0, 10) }));
+  }
+  return String(r.status) === 'paid' ? [{ ...r, paid_date: r.paid_date || r.payment_date }] : [];
+};
 const dateText = (v: unknown) => {
   const d = v ? new Date(String(v)) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-PH', { dateStyle: 'medium' }) : '—';
@@ -86,7 +103,8 @@ export function MonthlyReport() {
     // ── Billing & collections
     const payments = live(data.payments);
     const issued = payments.filter((r) => monthOfTimestamp(r.created_at) === month);
-    const paid = payments.filter((r) => String(r.status) === 'paid' && monthOfDate(r.paid_date || r.payment_date) === month);
+    // Payments received this month, partial payments included.
+    const paid = payments.flatMap(paymentsOf).filter((r) => monthOfDate(r.paid_date) === month);
     const cash = paid.filter((r) => String(r.payment_method ?? '') === CASH_WALK_IN);
     const online = paid.filter((r) => String(r.payment_method ?? '') !== CASH_WALK_IN);
     const unpaid = issued.filter((r) => String(r.status) !== 'paid');
@@ -170,7 +188,7 @@ export function MonthlyReport() {
       ['Collected (all)', String(r.paid.length), amountText(sum(r.paid, collectedAmount))],
       ['Collected online', String(r.online.length), amountText(sum(r.online, collectedAmount))],
       ['Collected walk-in cash', String(r.cash.length), amountText(sum(r.cash, collectedAmount))],
-      ["This month's bills not yet paid", String(r.unpaid.length), amountText(sum(r.unpaid, billAmount))],
+      ["This month's bills not yet paid (balance)", String(r.unpaid.length), amountText(sum(r.unpaid, balanceOf))],
       [],
       ['Materials Released', 'SKU', 'Quantity', 'Unit', 'Cost (PHP, FIFO)'],
       ...r.releasedItems.map((i) => [i.name, i.sku || 'Non-stock', String(i.quantity), i.unit, i.cost === null ? '' : amountText(i.cost)]),
@@ -228,7 +246,7 @@ export function MonthlyReport() {
       ) : (
         <div className="monthly-report" ref={reportRef}>
           <div className="report-summary">
-            <div><span>Total Collected</span><strong>{peso(sum(report.paid, collectedAmount))}</strong><small>{report.paid.length} paid bill{report.paid.length === 1 ? '' : 's'}</small></div>
+            <div><span>Total Collected</span><strong>{peso(sum(report.paid, collectedAmount))}</strong><small>{report.paid.length} payment{report.paid.length === 1 ? '' : 's'} received</small></div>
             <div><span>Total Billed</span><strong>{peso(sum(report.issued, billAmount))}</strong><small>{report.issued.length} bill{report.issued.length === 1 ? '' : 's'} issued</small></div>
             <div><span>Materials Released</span><strong>{peso(report.releasedCost)}</strong><small>{report.released.length} MRF{report.released.length === 1 ? '' : 's'} released</small></div>
             <div><span>Complaints Filed</span><strong>{report.filed.length}</strong><small>{report.resolved} resolved · {report.stillOpen} still open</small></div>
@@ -244,12 +262,12 @@ export function MonthlyReport() {
                   <tr><td>Bills issued this month</td><td className="num">{report.issued.length}</td><td className="num">{peso(sum(report.issued, billAmount))}</td></tr>
                   <tr><td>Collected online (GCash, Maya, bank)</td><td className="num">{report.online.length}</td><td className="num">{peso(sum(report.online, collectedAmount))}</td></tr>
                   <tr><td>Collected walk-in cash</td><td className="num">{report.cash.length}</td><td className="num">{peso(sum(report.cash, collectedAmount))}</td></tr>
-                  <tr><td>This month's bills not yet paid</td><td className="num">{report.unpaid.length}</td><td className="num">{peso(sum(report.unpaid, billAmount))}</td></tr>
+                  <tr><td>This month's bills not yet paid (balance left)</td><td className="num">{report.unpaid.length}</td><td className="num">{peso(sum(report.unpaid, balanceOf))}</td></tr>
                 </tbody>
                 <tfoot><tr><td>Total collected</td><td className="num">{report.paid.length}</td><td className="num">{peso(sum(report.paid, collectedAmount))}</td></tr></tfoot>
               </table>
             </div>
-            <p className="report-note">Collected counts bills paid this month, including bills issued in earlier months.</p>
+            <p className="report-note">Collected counts the payments received this month, partial payments included, also on bills issued in earlier months.</p>
           </section>
 
           <section className="panel report-section">

@@ -524,6 +524,84 @@ const CASH_WALK_IN = 'Cash (Walk-in)';
 /** Set by the customer: they will pay in cash at the office (not yet paid). */
 const WALK_IN = 'Walk-in';
 
+/* ------------------------------------------------------ Partial payments */
+/** A bill with part of its amount paid (panel feedback #3): still open for the rest. */
+const PARTIALLY_PAID = 'partially_paid';
+
+/** The confirmed payments on a bill (verified online or recorded cash), oldest first. */
+const installmentsOf = (bill: Row | null | undefined): Row[] =>
+  Array.isArray(bill?.installments) ? (bill!.installments as Row[]) : [];
+
+/** How much of a bill has been confirmed paid so far. */
+const paidSoFar = (bill: Row): number =>
+  round2(installmentsOf(bill).reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0));
+
+/** What is still owed on a bill. A bill marked Paid owes nothing. */
+const balanceOf = (bill: Row): number =>
+  String(bill.status) === 'paid' ? 0 : Math.max(0, round2(Number(bill.amount ?? 0) - paidSoFar(bill)));
+
+const pesos = (n: number): string => `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** A payment staff just confirmed on a bill, for the audit log and the caller. */
+interface ConfirmedPayment { amount: number; method: string; reference: string; date: string; balance: number; paid: boolean }
+
+/**
+ * Confirms one payment on a bill (an online payment staff verified, or cash
+ * recorded at the office) and adds it to the bill's installments. Paying the
+ * whole balance settles the bill. Paying less leaves it Partially Paid: the
+ * payment lives in the installments, and the bill is cleared for the next one.
+ */
+function confirmInstallment(
+  bill: Row,
+  values: Row,
+  payment: { amount: number; method: string; reference: string; date: string; by: string; proof?: unknown },
+): ConfirmedPayment {
+  const amount = round2(payment.amount);
+  const balance = Math.max(0, round2(Number(bill.amount ?? 0) - paidSoFar(bill) - amount));
+  values.installments = [
+    ...installmentsOf(bill),
+    {
+      amount,
+      method: payment.method,
+      reference: payment.reference,
+      date: payment.date,
+      confirmed_by: payment.by,
+      confirmed_at: new Date().toISOString(),
+      proof: Array.isArray(payment.proof) ? payment.proof : [],
+    },
+  ];
+  if (balance > 0) {
+    Object.assign(values, {
+      status: PARTIALLY_PAID,
+      paid_date: null,
+      payment_method: '',
+      amount_paid: null,
+      payment_date: null,
+      payment_reference: '',
+      payment_proof: [],
+      recorded_by: '',
+    });
+  } else {
+    values.status = 'paid';
+  }
+  return { amount, method: payment.method, reference: payment.reference, date: payment.date, balance, paid: balance === 0 };
+}
+
+/** Audit details for a bill: the installments (with proof photos) are not copied; a confirmed payment is described instead. */
+function paymentAuditDetails(values: Row, confirmed: ConfirmedPayment | null): Row {
+  const { installments: _installments, ...rest } = values;
+  if (!confirmed) return rest;
+  return {
+    ...rest,
+    amount_paid: confirmed.amount,
+    payment_method: confirmed.method,
+    payment_reference: confirmed.reference,
+    payment_date: confirmed.date,
+    partial_payment: !confirmed.paid,
+    balance: confirmed.balance,
+  };
+}
+
 /* ----------------------------------------------------------- Water bills */
 /** payments.bill_type of a monthly water bill (the rest are service bills). */
 const WATER_BILL = 'water';
@@ -623,6 +701,12 @@ function sanitize(def: ResourceDef, body: Record<string, unknown>): Row {
 function mapDbError(err: unknown): never {
   const e = err as DbError;
   if (e?.code === '23505') throw conflict('A record with that identifier already exists.');
+  if (e?.code === '23514' && /payments_status_check/.test(e?.message ?? '')) {
+    throw serviceUnavailable(
+      'The database does not allow the Partially Paid status yet. ' +
+        'Apply backend/supabase/partial-payment-migration.sql and try again.',
+    );
+  }
   if (e?.code === '23514') throw badRequest('One of the fields has an invalid value.');
   if (e?.code === '23502') throw badRequest('A required field is missing.');
   throw err as Error;
@@ -1724,6 +1808,11 @@ export const resourceService = {
       } else {
         delete values.consumption;
       }
+      // Payments already made stay on the bill: its amount cannot drop to or below them.
+      const settled = bill ? paidSoFar(bill) : 0;
+      if ('amount' in values && settled > 0 && String(bill?.status) !== 'paid' && Number(values.amount) <= settled) {
+        throw badRequest(`${pesos(settled)} has already been paid on this bill. The amount must be more than that.`);
+      }
     }
     if (entity === 'incidents' && user.role === 'customer') {
       const incident = await repo.getRowById(def.table, id);
@@ -1763,7 +1852,7 @@ export const resourceService = {
       if (!ownsBill) {
         throw notFound('Bill not found.');
       }
-      if (!['pending', 'unpaid', 'overdue', 'rejected'].includes(String(current.status))) {
+      if (!['pending', 'unpaid', 'overdue', 'rejected', PARTIALLY_PAID].includes(String(current.status))) {
         throw conflict('This bill is not accepting a payment submission.');
       }
       const allowed = new Set(['payment_method', 'amount_paid', 'payment_date', 'payment_reference', 'payment_proof']);
@@ -1781,10 +1870,15 @@ export const resourceService = {
         values.payment_reference = '';
         values.payment_proof = [];
         values.verification_notes = '';
-        if (String(current.status) === 'rejected') values.status = 'pending';
+        if (String(current.status) === 'rejected') values.status = paidSoFar(current) > 0 ? PARTIALLY_PAID : 'pending';
       } else {
         if (!values.payment_method || !values.payment_reference || !values.payment_proof || !values.amount_paid || !values.payment_date) {
           throw badRequest('Payment method, amount, date, reference number, and proof are required.');
+        }
+        // Paying part of the bill is allowed (partial payment); paying more than is owed is not.
+        const balance = balanceOf(current);
+        if (Number(values.amount_paid) > balance + 0.001) {
+          throw badRequest(`The amount is more than the remaining balance of ${pesos(balance)}.`);
         }
         values.status = 'for_verification';
         values.verification_notes = '';
@@ -1808,6 +1902,24 @@ export const resourceService = {
         }
       }
     }
+    // A payment staff confirm: verified online, or cash recorded below.
+    let confirmedPayment: ConfirmedPayment | null = null;
+    // Verifying an online payment adds what the customer sent to the bill's
+    // payments. Less than the balance leaves the bill Partially Paid.
+    if (entity === 'payments' && !isCustomerPayment && values.status === 'paid' && values.payment_method !== CASH_WALK_IN) {
+      const current = await repo.getRowById(def.table, id);
+      if (current && String(current.status) === 'for_verification' && Number(current.amount_paid) > 0) {
+        confirmedPayment = confirmInstallment(current, values, {
+          amount: Number(current.amount_paid),
+          method: String(current.payment_method ?? ''),
+          reference: String(current.payment_reference ?? ''),
+          date: String(current.payment_date ?? '').slice(0, 10) || manilaToday(),
+          by: user.fullName,
+          proof: current.payment_proof,
+        });
+      }
+    }
+
     // When a bill is settled — drives when it moves from Billing to Transaction History.
     if (entity === 'payments' && !isCustomerPayment && values.status === 'paid' && !values.paid_date) {
       values.paid_date = new Date().toISOString().slice(0, 10);
@@ -1822,17 +1934,30 @@ export const resourceService = {
       const current = await repo.getRowById(def.table, id);
       if (!current) throw notFound('Bill not found.');
       if (String(current.status) === 'paid') throw conflict('This bill is already paid.');
+      if (String(current.status) === 'for_verification') {
+        throw conflict('An online payment on this bill is waiting for verification. Verify or reject it first.');
+      }
       const paidOn = String(values.payment_date ?? '').trim();
+      const received = Number(values.amount_paid);
+      const balance = balanceOf(current);
       if (!String(values.payment_reference ?? '').trim()) throw badRequest('Enter the Official Receipt (OR) number.');
-      if (!(Number(values.amount_paid) > 0)) throw badRequest('Enter the amount received.');
+      if (!(received > 0)) throw badRequest('Enter the amount received.');
+      if (received > balance + 0.001) throw badRequest(`The amount received is more than the remaining balance of ${pesos(balance)}.`);
       if (!paidOn) throw badRequest('Enter the payment date.');
-      values.status = 'paid';
       values.paid_date = paidOn;
       values.payment_proof = [];
       values.recorded_by = user.fullName;
+      // Less than the balance is a partial payment: the bill stays open.
+      confirmedPayment = confirmInstallment(current, values, {
+        amount: received,
+        method: CASH_WALK_IN,
+        reference: String(values.payment_reference).trim(),
+        date: paidOn,
+        by: user.fullName,
+      });
 
-      // Settling the bill resolves its complaint, same as verifying an online payment.
-      const incidentRef = String(current.incident_ref ?? '').trim();
+      // Settling the whole bill resolves its complaint, same as verifying an online payment.
+      const incidentRef = confirmedPayment.paid ? String(current.incident_ref ?? '').trim() : '';
       if (incidentRef) {
         const incident = (await repo.findRowsBy('incidents', 'ref_code', incidentRef)).find((i) => !i.archived);
         if (incident && ['for_billing', 'declined'].includes(String(incident.status))) {
@@ -2526,6 +2651,8 @@ export const resourceService = {
           }
         : entity === 'waste-disposals'
         ? { ...wasteAuditDetails(values), ref_code: row.ref_code, material_name: row.material_name, job_order_ref: row.job_order_ref }
+        : entity === 'payments'
+        ? paymentAuditDetails(values, confirmedPayment)
         : values;
       await logAudit(entity, id, 'update', user.fullName, user.role, auditDetails);
       return enrich(entity, row);
