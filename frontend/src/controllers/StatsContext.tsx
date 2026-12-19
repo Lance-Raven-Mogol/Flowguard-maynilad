@@ -271,10 +271,12 @@ const paymentTone = (status: unknown): Alert['tone'] => {
 };
 
 const isMrf = (r: EntityRow) => (String(r.request_type ?? '').trim() || 'mrf') === 'mrf';
-/** MRF workflow step names (Inventory verifies → GM approves → Inventory releases). */
+/** An MRF waiting for the General Manager ('verified' is from the old flow). */
+const awaitsGmApproval = (r: EntityRow) => r.status === 'pending' || r.status === 'verified';
+/** MRF workflow step names (GM approves → Inventory releases). */
 const MRF_STEP_LABEL: Record<string, string> = {
-  pending: 'Verification',
-  verified: 'Stock verified, for GM approval',
+  pending: 'For GM approval',
+  verified: 'For GM approval', // old flow: Inventory verified stock first
   approved: 'Approved, for release',
   released: 'Released',
   rejected: 'Rejected',
@@ -287,8 +289,7 @@ export function buildAlerts(stats: DashboardStats, role: string, fullName: strin
   const lowStock = stats.materials.filter(needsRestock);
   const defective = stats.materials.filter((m) => m.status === 'defective');
   const mrfs = stats.materialRequests.filter(isMrf);
-  const mrfsToVerify = mrfs.filter((r) => r.status === 'pending');
-  const mrfsToApprove = mrfs.filter((r) => r.status === 'verified');
+  const mrfsToApprove = mrfs.filter(awaitsGmApproval);
   const mrfsToRelease = mrfs.filter((r) => r.status === 'approved');
   const criticalAssets = stats.assets.filter((a) => Number(a.health_score) < 15 || a.condition === 'dispose' || a.condition === 'needs_replacement');
   const openIncidents = stats.incidents.filter(isOpen);
@@ -391,7 +392,6 @@ export function buildAlerts(stats: DashboardStats, role: string, fullName: strin
     if (lowStock.length) alerts.push({ key: aggKey('lowstock', lowStock), view: matView, icon: 'alert-triangle', title: `${lowStock.length} material(s) need restocking`, detail: `Add stock: ${lowStock.map((m) => `${m.name} (${m.quantity} left)`).slice(0, 3).join(', ')}`, tone: 'warn' });
     if (defective.length) alerts.push({ key: aggKey('defective', defective), view: matView, icon: 'package-x', title: `${defective.length} defective item(s)`, detail: 'Flagged for disposal / review', tone: 'danger' });
     if (role === 'inventory-officer') {
-      if (mrfsToVerify.length) alerts.push({ key: aggKey('mrf-verify', mrfsToVerify), view: mrfView, icon: 'file-input', title: `${mrfsToVerify.length} MRF(s) need stock verification`, detail: 'Check stock, then send to the General Manager', tone: 'warn' });
       if (mrfsToRelease.length) alerts.push({ key: aggKey('mrf-release', mrfsToRelease), view: mrfView, icon: 'package-check', title: `${mrfsToRelease.length} MRF(s) ready for release`, detail: 'Approved by the General Manager', tone: 'info' });
       wasteToDispose.forEach((w) => alerts.push({
         key: wasteBadgeId(w),
@@ -406,7 +406,7 @@ export function buildAlerts(stats: DashboardStats, role: string, fullName: strin
         tone: w.status === 'rejected' ? 'danger' : 'warn',
       }));
     } else {
-      if (mrfsToApprove.length) alerts.push({ key: aggKey('mrf-approve', mrfsToApprove), view: mrfView, icon: 'file-input', title: `${mrfsToApprove.length} MRF(s) awaiting your approval`, detail: 'Stock verified by the Inventory Officer', tone: 'warn' });
+      if (mrfsToApprove.length) alerts.push({ key: aggKey('mrf-approve', mrfsToApprove), view: mrfView, icon: 'file-input', title: `${mrfsToApprove.length} MRF(s) awaiting your approval`, detail: 'Check the stock, then approve or reject', tone: 'warn' });
       wasteToVerify.forEach((w) => alerts.push({
         key: wasteBadgeId(w),
         view: 'waste',
@@ -514,8 +514,7 @@ const ids = (rows: EntityRow[]) => rows.map((r) => String(r.id));
 export function buildBadgeItems(stats: DashboardStats, role: string, fullName: string, userId = ''): Record<string, string[]> {
   const open = ids(stats.incidents.filter(isOpen));
   const mrfs = stats.materialRequests.filter(isMrf);
-  const mrfsToVerify = ids(mrfs.filter((r) => r.status === 'pending'));
-  const mrfsToApprove = ids(mrfs.filter((r) => r.status === 'verified'));
+  const mrfsToApprove = ids(mrfs.filter(awaitsGmApproval));
   const mrfsToRelease = ids(mrfs.filter((r) => r.status === 'approved'));
   const outOfStock = ids(stats.materials.filter((m) => m.status === 'out_of_stock' || Number(m.quantity) === 0));
   const lowStock = ids(stats.materials.filter(needsRestock));
@@ -559,7 +558,7 @@ export function buildBadgeItems(stats: DashboardStats, role: string, fullName: s
     case 'technical-team':
       return { joborders: activeJobs };
     case 'inventory-officer':
-      return { materials: [...outOfStock, ...lowStock], mrf: [...mrfsToVerify, ...mrfsToRelease, ...pendingPurchases, ...unreturnedJobs], waste: wasteToDispose };
+      return { materials: [...outOfStock, ...lowStock], mrf: [...mrfsToRelease, ...pendingPurchases, ...unreturnedJobs], waste: wasteToDispose };
     case 'general-manager':
       return { incidents: open, joborders: unreturnedJobs, requests: [...mrfsToApprove, ...pendingSupplies, ...pendingPurchases], advisories: draftAdv, payments: overduePayments, inventory: [...outOfStock, ...lowStock], users: unlevedUsers, waste: wasteToVerify };
     case 'commercial-department':

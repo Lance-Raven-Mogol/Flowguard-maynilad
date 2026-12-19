@@ -830,19 +830,21 @@ async function createRequiredMaterialsMrf(jobOrder: Row, user: PublicUser): Prom
 }
 
 /**
- * MRF workflow: Team Leader files → Inventory Officer verifies stock → General
- * Manager approves → Inventory Officer releases. Either reviewer can reject.
+ * MRF workflow: Team Leader files → General Manager approves (stock is checked
+ * and deducted then) → Inventory Officer releases. Only the GM can reject.
+ * 'verified' is from the old flow, when the Inventory Officer verified stock
+ * first; such requests still wait for the GM, so the GM can approve or reject them.
  */
 const MRF_TRANSITIONS: Array<{ from: string; to: string; roles: Role[]; denied: string }> = [
-  { from: 'pending', to: 'verified', roles: ['inventory-officer'], denied: 'Only the Inventory Officer can verify stock for a material request.' },
-  { from: 'pending', to: 'rejected', roles: ['inventory-officer', 'general-manager'], denied: 'Only the Inventory Officer or General Manager can reject a material request.' },
-  { from: 'verified', to: 'approved', roles: ['general-manager'], denied: 'Only the General Manager can approve a stock-verified material request.' },
-  { from: 'verified', to: 'rejected', roles: ['general-manager'], denied: 'Only the General Manager can reject a stock-verified material request.' },
+  { from: 'pending', to: 'approved', roles: ['general-manager'], denied: 'Only the General Manager can approve a material request.' },
+  { from: 'pending', to: 'rejected', roles: ['general-manager'], denied: 'Only the General Manager can reject a material request.' },
+  { from: 'verified', to: 'approved', roles: ['general-manager'], denied: 'Only the General Manager can approve a material request.' },
+  { from: 'verified', to: 'rejected', roles: ['general-manager'], denied: 'Only the General Manager can reject a material request.' },
   { from: 'approved', to: 'released', roles: ['inventory-officer'], denied: 'Only the Inventory Officer can release approved materials.' },
 ];
 
 const MRF_STATUS_LABEL: Record<string, string> = {
-  pending: 'Verification',
+  pending: 'For GM Approval',
   verified: 'For GM Approval',
   approved: 'For Release',
   released: 'Released',
@@ -1175,7 +1177,7 @@ export const resourceService = {
     // Non-GM roles only see their own material/purchase requests. The GM sees all
     // so they can review, approve, and release requests from every department.
     if (entity === 'material-requests' && user.role === 'inventory-officer') {
-      // Inventory works every MRF (verify stock → release) regardless of who
+      // Inventory releases every MRF regardless of who
       // requested it, plus the officer's own general/purchase requests.
       rows = rows.filter((row) =>
         isMrf(row) ||
@@ -2243,18 +2245,17 @@ export const resourceService = {
       const from = String(currentMrf.status ?? '');
       const to = String(values.status ?? '');
       if (from !== to && isMrf(currentMrf)) {
-        // MRF: Inventory verifies stock → GM approves → Inventory releases.
+        // MRF: GM approves → Inventory releases.
+        if (to === 'verified') {
+          throw badRequest('Material requests no longer need stock verification. The General Manager approves them directly.');
+        }
         const step = MRF_TRANSITIONS.find((t) => t.from === from && t.to === to);
         if (!step) {
           throw badRequest(`A material request that is ${MRF_STATUS_LABEL[from] ?? from} cannot be moved to ${MRF_STATUS_LABEL[to] ?? to}.`);
         }
         if (!step.roles.includes(user.role)) throw forbidden(step.denied);
         const now = new Date().toISOString();
-        if (to === 'verified') {
-          await checkMrfStock(currentMrf);
-          values.verified_by = user.fullName;
-          values.verified_at = now;
-        } else if (to === 'approved') {
+        if (to === 'approved') {
           values.approved_by = user.fullName;
           values.approved_at = now;
         } else if (to === 'released') {

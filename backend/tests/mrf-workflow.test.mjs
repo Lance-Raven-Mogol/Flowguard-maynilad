@@ -65,18 +65,20 @@ test('team leader files one MRF with several materials', async () => {
   await assert.rejects(fileMrf(leader, [{ material_sku: 'SKU-99999', quantity: 1 }]), /No active inventory item/);
 });
 
-test('inventory verifies → GM approves (stock deducted) → inventory releases', async () => {
+test('GM approves (stock deducted) → inventory releases — no stock verification step', async () => {
   seed();
   const mrf = await fileMrf();
   const move = (by, status) => resourceService.update('material-requests', by, mrf.id, { status });
 
-  await assert.rejects(move(gm, 'approved'), /cannot be moved/);
-  await assert.rejects(move(leader, 'verified'), /Only the Inventory Officer can verify/);
-  await move(inventory, 'verified');
-  assert.equal(mrf.verified_by, 'Ivy Inventory');
-
+  await assert.rejects(move(inventory, 'verified'), /no longer need stock verification/);
+  await assert.rejects(move(gm, 'released'), /cannot be moved/);
   await assert.rejects(move(inventory, 'approved'), /Only the General Manager can approve/);
+  await assert.rejects(move(leader, 'approved'), /Only the General Manager can approve/);
+  await assert.rejects(move(inventory, 'rejected'), /Only the General Manager can reject/);
+  assert.equal(mrf.status, 'pending');
+
   await move(gm, 'approved');
+  assert.equal(mrf.verified_by, undefined, 'nobody verifies stock any more');
   assert.equal(mrf.approved_by, 'Gina Manager');
   assert.equal(table('materials').find((m) => m.id === 'm1').quantity, 16);
   assert.equal(table('materials').find((m) => m.id === 'm2').quantity, 1);
@@ -88,22 +90,32 @@ test('inventory verifies → GM approves (stock deducted) → inventory releases
   assert.equal(table('audit_logs').filter((l) => l.details.movement_type === 'stock_out').length, 2);
 });
 
-test('verification and approval are blocked when stock is short', async () => {
+test('GM approval is blocked when stock is short', async () => {
   seed();
   const mrf = await fileMrf(leader, [{ material_sku: 'SKU-00002', quantity: 5 }]);
   await assert.rejects(
-    resourceService.update('material-requests', inventory, mrf.id, { status: 'verified' }),
+    resourceService.update('material-requests', gm, mrf.id, { status: 'approved' }),
     /Insufficient stock — "Gate Valve" \(SKU-00002\): 2 available after 1 safety stock, 5 requested/,
   );
-  await resourceService.update('material-requests', inventory, mrf.id, { status: 'rejected' });
+  assert.equal(mrf.status, 'pending');
+  assert.equal(table('materials').find((m) => m.id === 'm2').quantity, 3, 'nothing deducted');
+  await resourceService.update('material-requests', gm, mrf.id, { status: 'rejected' });
   assert.equal(mrf.status, 'rejected');
+});
 
-  // Stock taken by another request between verification and approval.
-  const second = await fileMrf(leader, [{ material_sku: 'SKU-00002', quantity: 2 }]);
-  await resourceService.update('material-requests', inventory, second.id, { status: 'verified' });
-  table('materials').find((m) => m.id === 'm2').quantity = 1;
-  await assert.rejects(resourceService.update('material-requests', gm, second.id, { status: 'approved' }), /Insufficient stock/);
-  assert.equal(second.status, 'verified');
+test('a request verified under the old flow still goes to the GM', async () => {
+  seed();
+  const old = await fileMrf(leader, [{ material_sku: 'SKU-00001', quantity: 2 }]);
+  Object.assign(old, { status: 'verified', verified_by: 'Ivy Inventory' });
+  await assert.rejects(resourceService.update('material-requests', inventory, old.id, { status: 'approved' }), /Only the General Manager/);
+  await resourceService.update('material-requests', gm, old.id, { status: 'approved' });
+  assert.equal(old.status, 'approved');
+  assert.equal(table('materials').find((m) => m.id === 'm1').quantity, 18);
+
+  const other = await fileMrf(leader, [{ material_sku: 'SKU-00001', quantity: 1 }]);
+  Object.assign(other, { status: 'verified' });
+  await resourceService.update('material-requests', gm, other.id, { status: 'rejected' });
+  assert.equal(other.status, 'rejected');
 });
 
 test('inventory officer sees every MRF; leaders see only their own', async () => {
@@ -120,13 +132,14 @@ test('safety stock is never released — a material cannot reach 0 through an MR
   // Gate Valve: 3 in stock, default safety stock 1 → only 2 can go out.
   const all = await fileMrf(leader, [{ material_sku: 'SKU-00002', quantity: 3 }]);
   await assert.rejects(
-    resourceService.update('material-requests', inventory, all.id, { status: 'verified' }),
+    resourceService.update('material-requests', gm, all.id, { status: 'approved' }),
     /2 available after 1 safety stock, 3 requested/,
   );
-  table('materials').find((m) => m.id === 'm2').safety_level = 0;
-  await resourceService.update('material-requests', inventory, all.id, { status: 'verified' });
   table('materials').find((m) => m.id === 'm2').safety_level = 2;
   await assert.rejects(resourceService.update('material-requests', gm, all.id, { status: 'approved' }), /1 available after 2 safety stock/);
+  table('materials').find((m) => m.id === 'm2').safety_level = 0;
+  await resourceService.update('material-requests', gm, all.id, { status: 'approved' });
+  assert.equal(table('materials').find((m) => m.id === 'm2').quantity, 0);
 });
 
 test('stock count logs system vs. actual', async () => {

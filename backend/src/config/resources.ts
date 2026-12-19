@@ -130,7 +130,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
     table: 'material_requests',
     // Staff roles can create requests (customers cannot); request_type determines the form variant:
     //   'mrf'      — formal Material Request Form with one or more materials for a job order;
-    //                flow: pending → verified (Inventory) → approved (GM) → released (Inventory)
+    //                flow: pending → approved (GM) → released (Inventory)
     //   'general'  — informal internal supply request
     //   'purchase' — procurement request with pricing & supplier (inventory-officer only, enforced frontend-side)
     writeRoles: ['zone-specialist', 'technical-team', 'contractor', 'inhouse-team', 'inventory-officer'],

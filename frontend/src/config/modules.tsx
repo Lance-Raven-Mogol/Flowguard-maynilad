@@ -45,10 +45,11 @@ const titleCase = (v: unknown): string =>
 const statusCell = (v: unknown): TableCell => ({ text: titleCase(v), status: statusTone(v) });
 const workflowStatusLabel = (v: unknown): string => String(v ?? '').toLowerCase() === 'pending' ? 'Ongoing' : titleCase(v);
 
-/* MRF workflow: Team Leader files → Inventory Officer verifies stock → General
- * Manager approves → Inventory Officer releases. Either reviewer can reject. */
+/* MRF workflow: Team Leader files → General Manager approves (stock checked) →
+ * Inventory Officer releases. Only the GM can reject. 'verified' is from the
+ * old flow (Inventory verified stock first); those still wait for the GM. */
 const MRF_STATUS_LABEL: Record<string, string> = {
-  pending: 'Verification',
+  pending: 'For GM Approval',
   verified: 'For GM Approval',
   approved: 'For Release',
   released: 'Released',
@@ -5843,7 +5844,7 @@ function RequestForm({
           };
 
       await resourceService.create('material-requests', payload);
-      notify(isMrf ? 'MRF submitted — sent to the Inventory Officer for stock verification.' : 'Request submitted successfully!');
+      notify(isMrf ? 'MRF submitted — sent to the General Manager for approval.' : 'Request submitted successfully!');
       await onCreated();
       onClose();
     } catch (e) {
@@ -5944,7 +5945,7 @@ function RequestForm({
             </button>
           </div>
           <small style={{ display: 'block', marginTop: 6, color: 'var(--muted)' }}>
-            Goes to the Inventory Officer for stock verification, then to the General Manager for approval.
+            Goes to the General Manager for approval, then to the Inventory Officer for release.
           </small>
         </div>
       )}
@@ -6229,8 +6230,8 @@ function mrfShortages(row: EntityRow, materials: EntityRow[]): string[] {
 
 /**
  * Workflow buttons for one MRF, by role and step:
- *   Inventory Officer — Verify Stock / Reject (for stock verification), Release (approved)
- *   General Manager   — Approve / Reject (stock verified)
+ *   General Manager   — Review & Approve / Reject (for GM approval; stock is checked here)
+ *   Inventory Officer — Release (approved)
  */
 function MrfWorkflowActions({ c }: { c: RowActionCtx }) {
   const { user } = useAuth();
@@ -6238,7 +6239,7 @@ function MrfWorkflowActions({ c }: { c: RowActionCtx }) {
   const { stats } = useStats();
   const role = user!.role;
   const status = String(c.row.status);
-  const [review, setReview] = useState<'verify' | 'approve' | 'release' | null>(null);
+  const [review, setReview] = useState<'approve' | 'release' | null>(null);
   const [saving, setSaving] = useState(false);
 
   if (c.archived) return null;
@@ -6263,18 +6264,13 @@ function MrfWorkflowActions({ c }: { c: RowActionCtx }) {
   };
 
   const shortages = review ? mrfShortages(c.row, stats.materials) : [];
-  const step = review === 'verify'
-    ? { title: 'Verify Stock', submit: 'Mark Stock Verified', to: 'verified', done: 'Stock verified — sent to the General Manager for approval.', blocked: shortages.length > 0 }
-    : review === 'approve'
-    ? { title: 'Approve Material Request', submit: 'Approve', to: 'approved', done: 'Approved — sent back to the Inventory Officer for release.', blocked: shortages.length > 0 }
+  const step = review === 'approve'
+    ? { title: 'Approve Material Request', submit: 'Approve', to: 'approved', done: 'Approved — sent to the Inventory Officer for release.', blocked: shortages.length > 0 }
     : { title: 'Release Materials', submit: 'Mark Released', to: 'released', done: 'Materials released.', blocked: false };
 
   return (
     <>
-      {role === 'inventory-officer' && status === 'pending' && (
-        <button className="btn-action btn-restock" disabled={c.busy || saving} onClick={() => setReview('verify')}>Verify Stock</button>
-      )}
-      {role === 'general-manager' && status === 'verified' && (
+      {role === 'general-manager' && (status === 'pending' || status === 'verified') && (
         <button className="btn-action btn-restock" disabled={c.busy || saving} onClick={() => setReview('approve')}>Review &amp; Approve</button>
       )}
       {role === 'inventory-officer' && status === 'approved' && (

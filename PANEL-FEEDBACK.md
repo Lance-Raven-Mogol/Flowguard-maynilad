@@ -1,7 +1,7 @@
 # Panel Feedback (pagkatapos ng Defense)
 
 Mga hiling ng panel, na-check laban sa code noong **2026-12-14** (commit `962406f`).
-Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, #10, #9, at #1.
+Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, at #7.
 
 **Status:** ⬜ Wala pa · 🟡 Partial (may simula na) · ✅ Tapos
 
@@ -13,7 +13,7 @@ Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, #10, #9, at #1.
 | 4 | Date **at time** ng pag-file ng complaint | ✅ | — |
 | 5 | Commercial makikita ang availability ng contractor (New connection) | ✅ | — |
 | 6 | Materials ni ZS = materials ng request, puwede mag-add ng non-stock | ✅ | — |
-| 7 | Alisin ang verification ni Inventory sa material request | ⬜ | Katamtaman |
+| 7 | Alisin ang verification ni Inventory sa material request | ✅ | — |
 | 8 | I-lock ang material request pagkatapos mag-request | ⬜ | Katamtaman |
 | 9 | "Log Leftover" → "Unused" | ✅ | — |
 | 10 | Monthly report (kita, inventory, complaints) | ✅ | — |
@@ -21,13 +21,13 @@ Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, #10, #9, at #1.
 
 ## Buod
 
-- **Tapos na:** #1, #2, #4, #5, #6, #9, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
+- **Tapos na:** #1, #2, #4, #5, #6, #7, #9, at #10. Gumagana na ang mga ito, kailangan lang i-test sa demo.
 - **Madaling gawin (mabilis matapos):** wala na
-- **Katamtaman:** #7, #8
+- **Katamtaman:** #8
 - **Mabigat (malaking pagbabago sa database):** #3 (partial payment) at #11 (water billing)
 - **Kailangan munang desisyunan bago gawin:** #8 (may exception ba kapag kulang talaga ang materials), #11 (kailangan ang picture na sinend ninyo at kung sino ang maglalagay ng water bill)
 
-**Mungkahing pagkakasunod:** 7 → 8 → 3 → 11
+**Mungkahing pagkakasunod:** 8 → 3 → 11
 
 ---
 
@@ -130,17 +130,29 @@ Huling update: **2026-12-15**. Tapos na ang #5, #2, #4, #10, #9, at #1.
 - [ ] Palitan ang label na "Custom" ng **"Non-stock"** para tugma sa salita ng panel
 - [ ] I-test sa demo mula ZS findings hanggang MRF
 
-## 7. ⬜ Alisin ang verification ni Inventory sa material request
+## 7. ✅ Alisin ang verification ni Inventory sa material request
 - Hindi na kailangang i-verify ni Inventory, kasi kita naman sa system kung may stock pa.
 
-**Ngayon (`MRF_TRANSITIONS`, `resource.service.ts:831`):**
-- Team leader nag-file → **Inventory nag-verify** → GM nag-approve → Inventory nag-release
+**Ginawa:**
+- **Bagong flow:** Team leader nag-file → **GM nag-approve** → Inventory nag-release. Wala na ang "Inventory nag-verify" (`MRF_TRANSITIONS`, `backend/src/services/resource.service.ts`).
+- **Stock check kay GM na:** pagka-approve, chine-check ang stock (pati safety stock) bago ibawas. Kapag kulang, hindi maa-approve. Kita rin ni GM ang stock ng bawat material sa **Review & Approve**.
+- **Si GM lang ang puwedeng mag-reject.** Release na lang ang gagawin ni Inventory.
+- **Labels:** "For GM Approval" na ang status ng bagong request, hindi na "Verification".
+- **Buttons:** wala nang **Verify Stock** si Inventory. Lalabas agad ang **Review & Approve** kay GM pagka-file ng request (`MrfWorkflowActions`, `frontend/src/config/modules.tsx`).
+- **Dashboard at alerts:**
+  - Kay GM: binibilang na ang bagong request sa "MRFs for Approval", sa notification, at sa badge.
+  - Kay Inventory: wala nang alert na "need stock verification". "For GM Approval", "For Release", "Released", at "Rejected" na lang ang nasa dashboard (`StatsContext.tsx`, `DashboardOverview.tsx`).
+- **Paliwanag sa app:** inayos ang mensahe pagka-submit ng MRF, ang note sa form, at ang FAQ ni Inventory, Technical, Contractor, at In-house team (`roleViews.tsx`).
+- **Lumang request** na na-verify na ni Inventory bago ang pagbabago: maa-approve o mare-reject pa rin ni GM, kaya walang maiipit. Makikita pa rin ang "Stock Verified By" sa details ng mga ito.
+- **Walang database migration.**
+- May test: `backend/tests/mrf-workflow.test.mjs`. Pasado ang lahat ng test sa MRF.
 
-**Kulang:**
-- [ ] Bagong flow: Team leader nag-file → GM nag-approve → Inventory nag-release
-- [ ] Sa approval pa rin chine-check ang stock (may `checkMrfStock` na)
-- [ ] Ayusin ang labels ("Verification" → "For GM Approval"), buttons sa Requests table, at alerts
-- [ ] Ayusin ang test (`backend/tests/mrf-workflow.test.mjs`)
+**Paalala:**
+- May 1 test sa parehong file na bagsak na noon pa, bago ang #7: ang "technical team prices with a breakdown". Mas mataas ng 12% ang bill (mukhang VAT) kaysa sa inaasahan ng test.
+- Bagsak din ang karamihan ng `backend/tests/fifo-batches.test.mjs` bago pa ang #7, dahil kailangan na ng Mat Code sa bawat bagong material. Inalis na rin doon ang lumang hakbang na "verified".
+
+**Puwedeng idagdag pa (optional):**
+- [ ] I-test sa demo: team leader → Request Materials → GM → Requests → **Review & Approve** → Inventory → **Release**
 
 ## 8. ⬜ I-lock ang material request pagkatapos mag-request
 - Kapag may JO na at tapos nang mag-request ang contractor o in-house team, **hindi na sila puwedeng mag-request ulit**. Sa defense, nakapag-request pa ng panibagong materials.

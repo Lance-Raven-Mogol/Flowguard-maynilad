@@ -52,7 +52,6 @@ async function approveMrf(sku, quantity) {
   const mrf = await resourceService.create('material-requests', leader, {
     request_type: 'mrf', job_order_ref: 'JO-2026-001', items: [{ material_sku: sku, quantity }],
   });
-  await resourceService.update('material-requests', inventory, mrf.id, { status: 'verified' });
   await resourceService.update('material-requests', gm, mrf.id, { status: 'approved' });
   return table('material_requests').find((r) => r.id === mrf.id);
 }
