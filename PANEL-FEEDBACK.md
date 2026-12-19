@@ -234,6 +234,7 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at 
 - Walang tabs kapag walang CAN ang customer. Service bills lang ang makikita niya.
 - Sa Transaction History, "Water bill · Jan 2026" ang nakalagay sa Service Ref.
 - **Ayos ng billing tables (2026-12-19):** may sariling column widths na ang bawat billing table (Service Bills, Water Bills, Water Billing, Payment History). Hindi na nagpapatong ang headers, hindi na naiipit ang Status, at hindi na napuputol ang buttons. Kagaya na ng Incidents ang buttons: **Record Cash** full width sa itaas (habang hindi pa bayad), tapos **View / Edit / Archive** na pantay ang lapad sa isang hilera. Wala nang Paid Via sa Water Bills table ng staff para kumasya; nasa View ito.
+- **Payment Options (2026-12-19):** dropdown na ang Payment Method: **GCash, Bank, Face to face, Others**. May QR upload (optional) sa GCash, Bank at Others; wala sa Face to face. Sa Face to face, "Pay At (Office / Cashier)" at "Address / Office Hours" ang hinihingi. Sa Others, may "Specify Method" (hal. Maya). Ganito rin ang lumalabas na labels sa pagpili ng Payment Information sa bill.
 - Tests: `backend/tests/water-billing.test.mjs` (11 tests, pasado).
 
 **Kailangan bago i-demo:**

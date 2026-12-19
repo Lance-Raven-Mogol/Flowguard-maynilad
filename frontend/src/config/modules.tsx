@@ -2706,8 +2706,8 @@ function IssueBillInline({
                               <span>{String(p.payment_method)}</span>
                             </div>
                             <dl>
-                              <div><dt>Account name</dt><dd>{String(p.account_name)}</dd></div>
-                              <div><dt>Account number</dt><dd>{String(p.account_number || 'Not provided')}</dd></div>
+                              <div><dt>{paymentOptionLabels(p.payment_method).name}</dt><dd>{String(p.account_name)}</dd></div>
+                              <div><dt>{paymentOptionLabels(p.payment_method).number}</dt><dd>{String(p.account_number || 'Not provided')}</dd></div>
                             </dl>
                           </div>
                         );
@@ -7521,9 +7521,11 @@ function CustomerBillingAction({ c }: { c: RowActionCtx }) {
   const [resubmitOpen, setResubmitOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const isRejected = String(c.row.status) === 'rejected';
-  const defaultMethod = String(c.row.payment_method ?? '') === WALK_IN
+  const offered = String(c.row.payment_method ?? '');
+  const defaultMethod = offered === WALK_IN
     ? WALK_IN
-    : ONLINE_PAYMENT_METHODS.find((m) => String(c.row.payment_method ?? '').includes(m)) ?? 'GCash';
+    : ONLINE_PAYMENT_METHODS.find((m) => offered.includes(m))
+      ?? (/bank/i.test(offered) ? 'Bank Transfer' : /face to face/i.test(offered) ? WALK_IN : 'GCash');
   const [method, setMethod] = useState(defaultMethod);
   const [amount, setAmount] = useState(String(c.row.amount ?? ''));
   const [paymentDate, setPaymentDate] = useState(todayISO());
@@ -7802,6 +7804,135 @@ function BillingReviewAction({ c }: { c: RowActionCtx }) {
   </>;
 }
 
+/* ------------------------------------------------------- Payment options --- */
+/** The kinds of payment option Commercial can save. Others carries its own name (e.g. Maya). */
+const PAYMENT_OPTION_KINDS = ['GCash', 'Bank', 'Face to face', 'Others'] as const;
+type PaymentOptionKind = typeof PAYMENT_OPTION_KINDS[number];
+
+/** The dropdown choice for a saved method; older free-text values map to the closest one. */
+const paymentOptionKind = (method: unknown): PaymentOptionKind => {
+  const m = String(method ?? '').trim();
+  if (/gcash/i.test(m)) return 'GCash';
+  if (/bank/i.test(m)) return 'Bank';
+  if (/face to face|walk-?in|over the counter|^cash/i.test(m)) return 'Face to face';
+  return 'Others';
+};
+
+/** What the two account fields mean for each kind, on the form and wherever a profile is shown. */
+const paymentOptionLabels = (method: unknown) => {
+  switch (paymentOptionKind(method)) {
+    case 'GCash': return { name: 'Account Name', number: 'GCash Number' };
+    case 'Bank': return { name: 'Account Name', number: 'Account Number' };
+    case 'Face to face': return { name: 'Pay At', number: 'Address / Office Hours' };
+    default: return { name: 'Account Name', number: 'Account Number / Details' };
+  }
+};
+
+interface PaymentOptionDraft {
+  name: string;
+  kind: PaymentOptionKind;
+  /** The method's name when kind is Others, e.g. Maya or Palawan Express. */
+  other: string;
+  accountName: string;
+  accountNumber: string;
+  qr: string[];
+}
+
+const emptyPaymentOption = (): PaymentOptionDraft =>
+  ({ name: '', kind: 'GCash', other: '', accountName: '', accountNumber: '', qr: [] });
+
+const paymentOptionDraftOf = (profile: EntityRow): PaymentOptionDraft => {
+  const kind = paymentOptionKind(profile.payment_method);
+  return {
+    name: String(profile.name ?? ''),
+    kind,
+    other: kind === 'Others' ? String(profile.payment_method ?? '') : '',
+    accountName: String(profile.account_name ?? ''),
+    accountNumber: String(profile.account_number ?? ''),
+    qr: Array.isArray(profile.payment_qr) ? profile.payment_qr as string[] : [],
+  };
+};
+
+/** The row to save, or an error to show. Face to face has no QR. */
+const paymentOptionValues = (d: PaymentOptionDraft): { values?: Record<string, unknown>; error?: string } => {
+  const method = d.kind === 'Others' ? d.other.trim() : d.kind;
+  if (!d.name.trim()) return { error: 'Enter a profile name.' };
+  if (!method) return { error: 'Specify the payment method (e.g. Maya).' };
+  if (!d.accountName.trim()) {
+    return { error: d.kind === 'Face to face' ? 'Enter where the customer pays (office or cashier).' : 'Enter the account name.' };
+  }
+  return {
+    values: {
+      name: d.name.trim(),
+      payment_method: method,
+      account_name: d.accountName.trim(),
+      account_number: d.accountNumber.trim(),
+      payment_qr: d.kind === 'Face to face' ? [] : d.qr,
+    },
+  };
+};
+
+/** The Add / Edit Payment Option form: a method dropdown, then the fields that method needs. */
+function PaymentOptionFields({ draft, onChange }: { draft: PaymentOptionDraft; onChange: (next: PaymentOptionDraft) => void }) {
+  const set = (patch: Partial<PaymentOptionDraft>) => onChange({ ...draft, ...patch });
+  const faceToFace = draft.kind === 'Face to face';
+  const labels = paymentOptionLabels(draft.kind === 'Others' ? draft.other : draft.kind);
+  const namePlaceholder = {
+    GCash: 'e.g. Main GCash',
+    Bank: 'e.g. BDO – Collections Account',
+    'Face to face': 'e.g. Business Area Office',
+    Others: 'e.g. Maya Collections',
+  }[draft.kind];
+  return (
+    <>
+      <div className="form-grid">
+        <div className="form-group">
+          <label>Payment Method</label>
+          <select value={draft.kind} onChange={(e) => set({ kind: e.target.value as PaymentOptionKind })}>
+            {PAYMENT_OPTION_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        </div>
+        {draft.kind === 'Others' && (
+          <div className="form-group">
+            <label>Specify Method</label>
+            <input value={draft.other} onChange={(e) => set({ other: e.target.value })} placeholder="e.g. Maya, Palawan Express" />
+          </div>
+        )}
+        <div className="form-group">
+          <label>Profile Name</label>
+          <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={namePlaceholder} />
+        </div>
+        <div className="form-group">
+          <label>{faceToFace ? 'Pay At (Office / Cashier)' : labels.name}</label>
+          <input
+            value={draft.accountName}
+            onChange={(e) => set({ accountName: e.target.value })}
+            placeholder={faceToFace ? 'e.g. Maynilad Business Area Office – Cashier' : 'Name on the account'}
+          />
+        </div>
+        <div className="form-group">
+          <label>{labels.number} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>(optional)</span></label>
+          <input
+            value={draft.accountNumber}
+            onChange={(e) => set({ accountNumber: e.target.value })}
+            placeholder={faceToFace ? 'e.g. 123 Main St., Mon–Fri 8AM–5PM' : draft.kind === 'GCash' ? '09XX XXX XXXX' : ''}
+          />
+        </div>
+      </div>
+      {faceToFace ? (
+        <small style={{ display: 'block', color: 'var(--muted)' }}>
+          Face to face: the customer pays in cash at the office, and staff record it with Record Cash. No QR code needed.
+        </small>
+      ) : (
+        <div className="form-group">
+          <label>QR Code <span style={{ color: 'var(--muted)', fontWeight: 400 }}>(optional)</span></label>
+          <ImageUpload value={draft.qr} onChange={(qr) => set({ qr })} maxFiles={1} />
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * A single saved payment profile card — shows full details including QR code,
  * with inline edit and delete capability.
@@ -7812,21 +7943,17 @@ function PaymentProfileCard({ profile, onDeleted }: { profile: EntityRow; onDele
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const [name, setName]             = useState(String(profile.name ?? ''));
-  const [method, setMethod]         = useState(String(profile.payment_method ?? ''));
-  const [acctName, setAcctName]     = useState(String(profile.account_name ?? ''));
-  const [acctNum, setAcctNum]       = useState(String(profile.account_number ?? ''));
-  const [qr, setQr]                 = useState<string[]>(Array.isArray(profile.payment_qr) ? profile.payment_qr as string[] : []);
+  const [draft, setDraft] = useState<PaymentOptionDraft>(() => paymentOptionDraftOf(profile));
+  const labels = paymentOptionLabels(profile.payment_method);
+
+  const startEdit = () => { setDraft(paymentOptionDraftOf(profile)); setEditing(true); };
 
   const save = async () => {
-    if (!name.trim() || !method.trim() || !acctName.trim()) {
-      notify('Profile name, payment method, and account name are required.', 'error'); return;
-    }
+    const { values, error } = paymentOptionValues(draft);
+    if (!values) { notify(error!, 'error'); return; }
     setSaving(true);
     try {
-      await resourceService.update('payment-methods', String(profile.id), {
-        name, payment_method: method, account_name: acctName, account_number: acctNum, payment_qr: qr,
-      });
+      await resourceService.update('payment-methods', String(profile.id), values);
       notify('Payment profile updated.');
       setEditing(false);
       onDeleted(); // refresh parent list
@@ -7850,13 +7977,7 @@ function PaymentProfileCard({ profile, onDeleted }: { profile: EntityRow; onDele
   if (editing) {
     return (
       <div className="payment-profile-card payment-profile-card--editing">
-        <div className="form-grid">
-          <div className="form-group"><label>Profile Name</label><input value={name} onChange={(e) => setName(e.target.value)} /></div>
-          <div className="form-group"><label>Payment Method</label><input value={method} onChange={(e) => setMethod(e.target.value)} /></div>
-          <div className="form-group"><label>Account Name</label><input value={acctName} onChange={(e) => setAcctName(e.target.value)} /></div>
-          <div className="form-group"><label>Account Number</label><input value={acctNum} onChange={(e) => setAcctNum(e.target.value)} /></div>
-        </div>
-        <div className="form-group"><label>QR Code</label><ImageUpload value={qr} onChange={setQr} maxFiles={1} /></div>
+        <PaymentOptionFields draft={draft} onChange={setDraft} />
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
           <button className="btn-action" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
           <button className="btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</button>
@@ -7876,12 +7997,12 @@ function PaymentProfileCard({ profile, onDeleted }: { profile: EntityRow; onDele
         <strong className="payment-profile-card__name">{String(profile.name)}</strong>
         <span className="payment-profile-card__method">{String(profile.payment_method)}</span>
         <dl className="payment-profile-card__details">
-          <div><dt>Account Name</dt><dd>{String(profile.account_name)}</dd></div>
-          {Boolean(profile.account_number) && <div><dt>Account No.</dt><dd>{String(profile.account_number ?? '')}</dd></div>}
+          <div><dt>{labels.name}</dt><dd>{String(profile.account_name)}</dd></div>
+          {Boolean(profile.account_number) && <div><dt>{labels.number}</dt><dd>{String(profile.account_number ?? '')}</dd></div>}
         </dl>
       </div>
       <div className="payment-profile-card__actions">
-        <button className="btn-action" onClick={() => setEditing(true)}>Edit</button>
+        <button className="btn-action" onClick={startEdit}>Edit</button>
         <button className="btn-action btn-archive" onClick={remove} disabled={deleting}>{deleting ? '…' : 'Delete'}</button>
       </div>
     </div>
@@ -7921,8 +8042,8 @@ function PaymentProfilePicker({ profiles, selected, onToggle }: { profiles: Enti
                   <span>{String(p.payment_method)}</span>
                 </div>
                 <dl>
-                  <div><dt>Account name</dt><dd>{String(p.account_name)}</dd></div>
-                  <div><dt>Account number</dt><dd>{String(p.account_number || 'Not provided')}</dd></div>
+                  <div><dt>{paymentOptionLabels(p.payment_method).name}</dt><dd>{String(p.account_name)}</dd></div>
+                  <div><dt>{paymentOptionLabels(p.payment_method).number}</dt><dd>{String(p.account_number || 'Not provided')}</dd></div>
                 </dl>
               </div>
             );
@@ -8592,11 +8713,7 @@ export function PaymentOptionsModule() {
   const [profiles, setProfiles] = useState<EntityRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
-  const [profileName, setProfileName] = useState('');
-  const [profileMethod, setProfileMethod] = useState('GCash');
-  const [accountName, setAccountName] = useState('');
-  const [accountNumber, setAccountNumber] = useState('');
-  const [profileQr, setProfileQr] = useState<string[]>([]);
+  const [draft, setDraft] = useState<PaymentOptionDraft>(emptyPaymentOption);
   const [saving, setSaving] = useState(false);
 
   const loadProfiles = async () => {
@@ -8614,18 +8731,14 @@ export function PaymentOptionsModule() {
   useEffect(() => { void loadProfiles(); }, []);
 
   const addProfile = async () => {
-    if (!profileName.trim() || !profileMethod.trim() || !accountName.trim()) {
-      notify('Profile name, payment method, and account name are required.', 'error'); return;
-    }
+    const { values, error } = paymentOptionValues(draft);
+    if (!values) { notify(error!, 'error'); return; }
     setSaving(true);
     try {
-      await resourceService.create('payment-methods', {
-        name: profileName, payment_method: profileMethod, account_name: accountName,
-        account_number: accountNumber, payment_qr: profileQr,
-      });
+      await resourceService.create('payment-methods', values);
       await loadProfiles();
       notify('Payment option saved.');
-      setProfileName(''); setProfileMethod('GCash'); setAccountName(''); setAccountNumber(''); setProfileQr([]);
+      setDraft(emptyPaymentOption());
       setAddOpen(false);
     } catch (cause) {
       notify(cause instanceof ApiError ? cause.message : 'Could not save payment option.', 'error');
@@ -8634,7 +8747,7 @@ export function PaymentOptionsModule() {
 
   const closeModal = () => {
     setAddOpen(false);
-    setProfileName(''); setProfileMethod('GCash'); setAccountName(''); setAccountNumber(''); setProfileQr([]);
+    setDraft(emptyPaymentOption());
   };
 
   return (
@@ -8680,13 +8793,7 @@ export function PaymentOptionsModule() {
         submitText="Save Payment Option"
         submitting={saving}
       >
-        <div className="form-grid">
-          <div className="form-group"><label>Profile Name</label><input value={profileName} onChange={(e) => setProfileName(e.target.value)} placeholder="e.g. Main GCash" /></div>
-          <div className="form-group"><label>Payment Method</label><input value={profileMethod} onChange={(e) => setProfileMethod(e.target.value)} placeholder="e.g. GCash, Maya, BDO" /></div>
-          <div className="form-group"><label>Account Name</label><input value={accountName} onChange={(e) => setAccountName(e.target.value)} /></div>
-          <div className="form-group"><label>Account Number / Mobile No.</label><input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} /></div>
-        </div>
-        <div className="form-group"><label>QR Code</label><ImageUpload value={profileQr} onChange={setProfileQr} maxFiles={1} /></div>
+        <PaymentOptionFields draft={draft} onChange={setDraft} />
       </Modal>
     </>
   );
