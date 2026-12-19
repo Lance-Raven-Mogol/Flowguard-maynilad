@@ -233,7 +233,7 @@ Huling update: **2026-12-19**. Tapos na ang #5, #2, #4, #10, #9, #1, #7, #8, at 
 - **Payment History:** petsa ng bayad, buwan, bill ref, halagang binayad, paraan ng bayad, reference/OR, at status.
 - Walang tabs kapag walang CAN ang customer. Service bills lang ang makikita niya.
 - Sa Transaction History, "Water bill · Jan 2026" ang nakalagay sa Service Ref.
-- **Ayos ng billing tables (2026-12-19):** may sariling column widths na ang bawat billing table (Service Bills, Water Bills, Water Billing, Payment History). Hindi na nagpapatong ang headers, hindi na naiipit ang Status, at hindi na napuputol ang buttons: dalawang button bawat linya sa makitid na screen, isang linya sa malapad. Wala nang Paid Via sa Water Bills table ng staff para kumasya; nasa View ito.
+- **Ayos ng billing tables (2026-12-19):** may sariling column widths na ang bawat billing table (Service Bills, Water Bills, Water Billing, Payment History). Hindi na nagpapatong ang headers, hindi na naiipit ang Status, at hindi na napuputol ang buttons. Kagaya na ng Incidents ang buttons: **Record Cash** full width sa itaas (habang hindi pa bayad), tapos **View / Edit / Archive** na pantay ang lapad sa isang hilera. Wala nang Paid Via sa Water Bills table ng staff para kumasya; nasa View ito.
 - Tests: `backend/tests/water-billing.test.mjs` (11 tests, pasado).
 
 **Kailangan bago i-demo:**

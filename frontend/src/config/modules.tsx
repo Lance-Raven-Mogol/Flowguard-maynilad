@@ -8187,6 +8187,25 @@ const movedToHistory = (bill: EntityRow): boolean => {
   return !Number.isNaN(done.getTime()) && Date.now() - done.getTime() > BILL_HISTORY_AFTER_DAYS * 86_400_000;
 };
 
+/**
+ * A bill's staff actions, laid out like the Incidents table: Record Cash full
+ * width on top (while the bill is unpaid), then View / Edit / Archive spread
+ * evenly in one row.
+ */
+function StaffBillActions({ c }: { c: RowActionCtx }) {
+  const { user } = useAuth();
+  return (
+    <>
+      {['general-manager', 'commercial-department'].includes(user!.role) && <RecordCashPaymentAction c={c} />}
+      <div className="btn-row">
+        <BillingReviewAction c={c} />
+        <EditBtn c={c} />
+        <ArchiveBtn c={c} />
+      </div>
+    </>
+  );
+}
+
 /** How a bill was actually paid; before payment its method is only the offered destination. */
 const paidVia = (r: EntityRow): string => (isWalkInPending(r)
   ? 'Walk-in (to pay at office)'
@@ -8269,7 +8288,7 @@ export function BillingModule({ filter, navigate }: ModuleProps) {
           ]}
           actions={(c) => customer
             ? <CustomerBillingAction c={c} />
-            : <><BillingReviewAction c={c} />{['general-manager', 'commercial-department'].includes(user!.role) && <RecordCashPaymentAction c={c} />}<EditBtn c={c} /><ArchiveBtn c={c} /></>}
+            : <StaffBillActions c={c} />}
         />
       )}
     </>
@@ -8397,7 +8416,6 @@ function IssueWaterBillButton({ profiles, onCreated }: { profiles: EntityRow[]; 
 
 /** Staff list of every water bill: issue, verify, record cash, correct and archive. */
 function WaterBillsModule({ filter, navigate, profiles }: { filter: string; navigate?: (viewId: string) => void; profiles: EntityRow[] }) {
-  const { user } = useAuth();
   const columns: ModuleColumn[] = [
     { header: 'Ref', cell: (r) => ({ text: String(r.ref_code), strong: true }) },
     { header: 'Customer', cell: (r) => String(r.customer_name ?? '') },
@@ -8435,7 +8453,7 @@ function WaterBillsModule({ filter, navigate, profiles }: { filter: string; navi
         metric('wb3', 'For Verification', count(rows, (r) => r.status === 'for_verification'), 'shield', 'profit'),
         metric('wb4', 'Paid', count(rows, (r) => r.status === 'paid'), 'check-circle', 'invoices'),
       ]}
-      actions={(c) => <><BillingReviewAction c={c} />{['general-manager', 'commercial-department'].includes(user!.role) && <RecordCashPaymentAction c={c} />}<EditBtn c={c} /><ArchiveBtn c={c} /></>}
+      actions={(c) => <StaffBillActions c={c} />}
     />
   );
 }
